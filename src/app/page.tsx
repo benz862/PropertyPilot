@@ -166,6 +166,14 @@ export default function HomePage() {
             >
               <Link href={siteConfig.links.signup}>Get started today</Link>
             </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="mt-8 ml-3 border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10"
+              asChild
+            >
+              <Link href="/book-a-demo">Book a live demo</Link>
+            </Button>
           </div>
         </section>
       </main>
@@ -174,3 +182,4 @@ export default function HomePage() {
     </>
   );
 }
+
