@@ -20,14 +20,17 @@ export function SiteHeader() {
         </Link>
 
         <nav className="hidden items-center gap-8 text-sm font-medium text-muted-foreground md:flex">
-          <Link href="#features" className="transition-colors hover:text-foreground">
+          <Link href="/#features" className="transition-colors hover:text-foreground">
             Features
           </Link>
-          <Link href="#how-it-works" className="transition-colors hover:text-foreground">
+          <Link href="/#how-it-works" className="transition-colors hover:text-foreground">
             How it works
           </Link>
-          <Link href="#pricing" className="transition-colors hover:text-foreground">
+          <Link href="/#pricing" className="transition-colors hover:text-foreground">
             Pricing
+          </Link>
+          <Link href="/book-a-demo" className="transition-colors hover:text-foreground">
+            Book a demo
           </Link>
         </nav>
 
