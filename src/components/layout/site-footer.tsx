@@ -11,6 +11,17 @@ export function SiteFooter() {
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             {siteConfig.description}
           </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            SkillBinder LLC · 10865 Rose Quartz Ln, North Fort Myers, FL 33917
+            <br />
+            <Link href="mailto:hello@propertypilot.app" className="hover:text-foreground">
+              hello@propertypilot.app
+            </Link>
+            {" · "}
+            <Link href="mailto:info@skillbinder.com" className="hover:text-foreground">
+              info@skillbinder.com
+            </Link>
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm text-muted-foreground">
@@ -27,7 +38,7 @@ export function SiteFooter() {
       </div>
 
       <div className="border-t border-border/60 py-4 text-center text-xs text-muted-foreground">
-        © {new Date().getFullYear()} SkillBinder · Epoxy Dogs LLC
+        © {new Date().getFullYear()} PropertyPilot · SkillBinder LLC
       </div>
     </footer>
   );
