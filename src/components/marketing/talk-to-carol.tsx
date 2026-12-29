@@ -31,6 +31,7 @@ export function TalkToCarol() {
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingQuestionRef = useRef<string | null>(null);
+  const greetedRef = useRef(false);
 
   useEffect(() => {
     return () => endCall();
@@ -48,6 +49,7 @@ export function TalkToCarol() {
       audioRef.current.srcObject = null;
       audioRef.current = null;
     }
+    greetedRef.current = false;
     setPhase("idle");
   }
 
@@ -58,6 +60,16 @@ export function TalkToCarol() {
         transcript?: string;
         error?: { message?: string };
       };
+      if (data.type === "session.created" && !greetedRef.current) {
+        greetedRef.current = true;
+        // Carol greets first, like she does on the phone line.
+        dcRef.current?.send(JSON.stringify({ type: "response.create" }));
+        const pending = pendingQuestionRef.current;
+        pendingQuestionRef.current = null;
+        if (pending) {
+          window.setTimeout(() => sendTextQuestion(pending), 4000);
+        }
+      }
       if (data.type === "conversation.item.input_audio_transcription.completed" && data.transcript) {
         const text = data.transcript.trim();
         if (text) setTurns((prev) => [...prev, { role: "user", content: text }]);
@@ -133,13 +145,6 @@ export function TalkToCarol() {
       dc.onmessage = handleEvent;
       dc.onopen = () => {
         setPhase("live");
-        // Carol greets first, like she does on the phone line.
-        dc.send(JSON.stringify({ type: "response.create" }));
-        const pending = pendingQuestionRef.current;
-        pendingQuestionRef.current = null;
-        if (pending) {
-          window.setTimeout(() => sendTextQuestion(pending), 3500);
-        }
       };
       dc.onclose = () => {
         if (pcRef.current) endCall();
