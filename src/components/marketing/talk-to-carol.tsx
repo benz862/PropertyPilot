@@ -121,7 +121,7 @@ export function TalkToCarol() {
       audioEl.autoplay = true;
       audioRef.current = audioEl;
       pc.ontrack = (e) => {
-        audioEl.srcObject = e.streams[0];
+        audioEl.srcObject = e.streams[0] ?? null;
       };
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
