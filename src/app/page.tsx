@@ -77,6 +77,9 @@ export default function HomePage() {
                   <Link href={siteConfig.links.signup}>Create your first experience</Link>
                 </Button>
                 <Button size="lg" variant="outline" className="min-w-44" asChild>
+                  <Link href="/talk-to-carol">Talk to Carol — live voice</Link>
+                </Button>
+                <Button size="lg" variant="outline" className="min-w-44" asChild>
                   <Link href="#how-it-works">See it in action</Link>
                 </Button>
               </div>
@@ -146,6 +149,26 @@ export default function HomePage() {
                 ))}
               </ol>
             </div>
+          </div>
+        </section>
+
+        <section id="meet-carol" className="border-t border-border py-20">
+          <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
+            <h2 className="text-3xl font-bold tracking-normal sm:text-4xl">
+              Meet Carol — and talk to her, right now
+            </h2>
+            <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
+              Carol is PropertyPilot's AI assistant. She answers buyers inside a
+              tour, and she answers our phone line at (239) 372-5111. This is
+              her, live in your browser — ask her about pricing, the demo
+              homes, or how the tours work.
+            </p>
+            <Button size="lg" className="mt-8 min-w-52" asChild>
+              <Link href="/talk-to-carol">
+                <Mic className="mr-2 size-4" aria-hidden />
+                Talk to Carol
+              </Link>
+            </Button>
           </div>
         </section>
 

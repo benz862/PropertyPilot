@@ -32,6 +32,9 @@ export function SiteHeader() {
           <Link href="/book-a-demo" className="transition-colors hover:text-foreground">
             Book a demo
           </Link>
+          <Link href="/talk-to-carol" className="transition-colors hover:text-foreground">
+            Talk to Carol
+          </Link>
         </nav>
 
         <div className="flex items-center gap-2">
