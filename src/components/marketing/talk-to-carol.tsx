@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Mic, Square, Volume2 } from "lucide-react";
+import { Loader2, Mic, PhoneOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,7 +11,7 @@ interface Turn {
   content: string;
 }
 
-type Phase = "idle" | "recording" | "thinking" | "speaking";
+type Phase = "idle" | "connecting" | "live" | "speaking";
 
 const SUGGESTIONS = [
   "What is PropertyPilot?",
@@ -25,138 +25,171 @@ export function TalkToCarol() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [greeted, setGreeted] = useState(false);
 
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const dcRef = useRef<RTCDataChannel | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const turnsRef = useRef<Turn[]>([]);
-  turnsRef.current = turns;
+  const pendingQuestionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    return () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      audioRef.current?.pause();
-    };
+    return () => endCall();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function playAudio(base64: string, mimeType: string) {
-    const audio = new Audio(`data:${mimeType};base64,${base64}`);
-    audioRef.current = audio;
-    setPhase("speaking");
-    audio.onended = () => setPhase("idle");
-    audio.onerror = () => setPhase("idle");
-    void audio.play().catch(() => setPhase("idle"));
-  }
-
-  async function sendForm(form: FormData) {
-    setPhase("thinking");
-    setError(null);
-    const res = await fetch("/api/carol/voice", { method: "POST", body: form });
-    const json = (await res.json()) as {
-      data: { transcript: string; answer: string; audioBase64: string; audioMimeType: string } | null;
-      error: string | null;
-    };
-    if (!res.ok || !json.data) {
-      setPhase("idle");
-      setError(json.error ?? "Carol is unavailable right now — please try again.");
-      return null;
+  function endCall() {
+    dcRef.current?.close();
+    dcRef.current = null;
+    pcRef.current?.close();
+    pcRef.current = null;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.srcObject = null;
+      audioRef.current = null;
     }
-    return json.data;
+    setPhase("idle");
   }
 
-  async function playGreeting() {
-    if (phase !== "idle") return;
+  function handleEvent(event: MessageEvent) {
     try {
-      const form = new FormData();
-      form.set("greeting", "true");
-      const data = await sendForm(form);
-      if (!data) return;
-      setGreeted(true);
-      setTurns((prev) => [...prev, { role: "assistant", content: data.answer }]);
-      playAudio(data.audioBase64, data.audioMimeType);
+      const data = JSON.parse(event.data as string) as {
+        type: string;
+        transcript?: string;
+        error?: { message?: string };
+      };
+      if (data.type === "conversation.item.input_audio_transcription.completed" && data.transcript) {
+        const text = data.transcript.trim();
+        if (text) setTurns((prev) => [...prev, { role: "user", content: text }]);
+      }
+      if (data.type === "response.output_audio_transcript.done" && data.transcript) {
+        const text = data.transcript.trim();
+        if (text) setTurns((prev) => [...prev, { role: "assistant", content: text }]);
+      }
+      if (data.type === "response.output_audio.delta") {
+        setPhase("speaking");
+      }
+      if (data.type === "response.done") {
+        setPhase((prev) => (prev === "speaking" ? "live" : prev));
+      }
+      if (data.type === "error") {
+        setError(data.error?.message ?? "Something went wrong with the call.");
+      }
     } catch {
-      setPhase("idle");
-      setError("Carol could not connect — please try again.");
+      // Non-JSON events are ignored.
     }
   }
 
-  async function askText(question: string) {
-    if (phase !== "idle") return;
-    try {
-      const form = new FormData();
-      form.set("message", question);
-      form.set("history", JSON.stringify(turnsRef.current.slice(-6)));
-      const data = await sendForm(form);
-      if (!data) return;
-      setTurns((prev) => [
-        ...prev,
-        { role: "user", content: question },
-        { role: "assistant", content: data.answer },
-      ]);
-      playAudio(data.audioBase64, data.audioMimeType);
-    } catch {
-      setPhase("idle");
-      setError("Carol could not connect — please try again.");
-    }
+  function sendTextQuestion(question: string) {
+    const dc = dcRef.current;
+    if (!dc || dc.readyState !== "open") return;
+    dc.send(
+      JSON.stringify({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: question }],
+        },
+      }),
+    );
+    dc.send(JSON.stringify({ type: "response.create" }));
+    setTurns((prev) => [...prev, { role: "user", content: question }]);
   }
 
-  async function startRecording() {
-    if (phase !== "idle") return;
+  async function startCall(firstQuestion?: string) {
+    if (phase === "connecting" || phase === "live" || phase === "speaking") return;
     setError(null);
+    setPhase("connecting");
+    pendingQuestionRef.current = firstQuestion ?? null;
+
     try {
+      const tokenRes = await fetch("/api/carol/realtime", { method: "POST" });
+      const tokenJson = (await tokenRes.json()) as {
+        data: { value: string; model: string } | null;
+        error: string | null;
+      };
+      if (!tokenRes.ok || !tokenJson.data) {
+        throw new Error(tokenJson.error ?? "Carol could not connect just now.");
+      }
+      const { value: ephemeralKey, model } = tokenJson.data;
+
+      const pc = new RTCPeerConnection();
+      pcRef.current = pc;
+
+      const audioEl = new Audio();
+      audioEl.autoplay = true;
+      audioRef.current = audioEl;
+      pc.ontrack = (e) => {
+        audioEl.srcObject = e.streams[0];
+      };
+
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+      const dc = pc.createDataChannel("oai-events");
+      dcRef.current = dc;
+      dc.onmessage = handleEvent;
+      dc.onopen = () => {
+        setPhase("live");
+        // Carol greets first, like she does on the phone line.
+        dc.send(JSON.stringify({ type: "response.create" }));
+        const pending = pendingQuestionRef.current;
+        pendingQuestionRef.current = null;
+        if (pending) {
+          window.setTimeout(() => sendTextQuestion(pending), 3500);
+        }
       };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        void sendRecording(recorder.mimeType || "audio/webm");
+      dc.onclose = () => {
+        if (pcRef.current) endCall();
       };
-      recorderRef.current = recorder;
-      recorder.start();
-      setPhase("recording");
-    } catch {
-      setError("Microphone access was blocked. Allow the microphone to talk to Carol, or tap a question below.");
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      const sdpRes = await fetch(`https://api.openai.com/v1/realtime/calls?model=${model}`, {
+        method: "POST",
+        body: offer.sdp,
+        headers: {
+          Authorization: `Bearer ${ephemeralKey}`,
+          "Content-Type": "application/sdp",
+        },
+      });
+      if (!sdpRes.ok) {
+        throw new Error("Carol could not connect just now — please try again.");
+      }
+      const answerSdp = await sdpRes.text();
+      await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+    } catch (err) {
+      endCall();
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        setError(
+          "Microphone access was blocked. Allow the microphone to talk to Carol, or tap a question below to hear her answer it.",
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Carol could not connect — please try again.");
+      }
     }
   }
 
-  function stopRecording() {
-    recorderRef.current?.stop();
-  }
-
-  async function sendRecording(mimeType: string) {
-    try {
-      const blob = new Blob(chunksRef.current, { type: mimeType });
-      const form = new FormData();
-      form.set("audio", blob, "question.webm");
-      form.set("history", JSON.stringify(turnsRef.current.slice(-6)));
-      const data = await sendForm(form);
-      if (!data) return;
-      setTurns((prev) => [
-        ...prev,
-        { role: "user", content: data.transcript },
-        { role: "assistant", content: data.answer },
-      ]);
-      playAudio(data.audioBase64, data.audioMimeType);
-    } catch {
-      setPhase("idle");
-      setError("Carol could not connect — please try again.");
+  function askChip(question: string) {
+    if (phase === "live" || phase === "speaking") {
+      sendTextQuestion(question);
+    } else if (phase === "idle") {
+      void startCall(question);
     }
   }
 
+  const live = phase === "live" || phase === "speaking";
   const statusText =
-    phase === "recording"
-      ? "Listening… tap stop when you're done."
-      : phase === "thinking"
-        ? "Carol is thinking…"
-        : phase === "speaking"
-          ? "Carol is speaking…"
-          : "Tap the microphone and ask Carol a question.";
+    phase === "connecting"
+      ? "Connecting you to Carol…"
+      : phase === "speaking"
+        ? "Carol is speaking — you can interrupt her, just talk."
+        : phase === "live"
+          ? "You're live with Carol. Just talk — she answers when you pause."
+          : "Tap Start and just talk. Carol listens and answers in real time — no buttons to stop.";
 
   return (
     <Card className="border-border/60 shadow-sm">
@@ -164,32 +197,29 @@ export function TalkToCarol() {
         <div className="flex flex-col items-center text-center">
           <button
             type="button"
-            onClick={phase === "recording" ? stopRecording : startRecording}
-            disabled={phase === "thinking" || phase === "speaking"}
-            aria-label={phase === "recording" ? "Stop recording" : "Start talking to Carol"}
+            onClick={live ? endCall : () => void startCall()}
+            disabled={phase === "connecting"}
+            aria-label={live ? "End the conversation" : "Start talking to Carol"}
             className={`flex size-24 items-center justify-center rounded-full text-primary-foreground shadow-lg transition-transform hover:scale-105 disabled:opacity-60 ${
-              phase === "recording" ? "animate-pulse bg-red-600" : "bg-primary"
+              live ? "bg-red-600" : "bg-primary"
             }`}
           >
-            {phase === "thinking" ? (
+            {phase === "connecting" ? (
               <Loader2 className="size-10 animate-spin" aria-hidden />
-            ) : phase === "recording" ? (
-              <Square className="size-9" aria-hidden />
+            ) : live ? (
+              <PhoneOff className="size-9" aria-hidden />
             ) : (
               <Mic className="size-10" aria-hidden />
             )}
           </button>
 
-          <p className="mt-4 text-sm font-medium text-foreground" aria-live="polite">
-            {statusText}
+          <p className="mt-3 text-sm font-semibold text-foreground">
+            {live ? "End conversation" : phase === "connecting" ? "Connecting…" : "Start talking"}
           </p>
 
-          {!greeted && (
-            <Button variant="outline" size="sm" className="mt-3" onClick={playGreeting} disabled={phase !== "idle"}>
-              <Volume2 className="mr-2 size-4" aria-hidden />
-              Hear Carol introduce herself
-            </Button>
-          )}
+          <p className="mt-1 max-w-md text-sm text-muted-foreground" aria-live="polite">
+            {statusText}
+          </p>
 
           {error && (
             <p className="mt-3 max-w-md text-sm text-red-600" role="alert">
@@ -220,11 +250,17 @@ export function TalkToCarol() {
 
         <div className="mt-6">
           <p className="text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Or tap a question
+            Or tap a question and Carol will answer it live
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {SUGGESTIONS.map((q) => (
-              <Button key={q} variant="outline" size="sm" onClick={() => askText(q)} disabled={phase !== "idle"}>
+              <Button
+                key={q}
+                variant="outline"
+                size="sm"
+                onClick={() => askChip(q)}
+                disabled={phase === "connecting"}
+              >
                 {q}
               </Button>
             ))}
@@ -233,8 +269,8 @@ export function TalkToCarol() {
 
         <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
           Carol is an AI assistant. She answers only from PropertyPilot's approved
-          facts — if she doesn't know something, she'll say so. This demo is a
-          short taste; on a listing, buyers talk to the guide the same way.
+          facts — if she doesn't know something, she'll say so. This is the same
+          live voice buyers talk to inside a PropertyPilot tour.
         </p>
       </CardContent>
     </Card>
