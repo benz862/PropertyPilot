@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Mic, QrCode, ShieldCheck, Sparkles } from "lucide-react";
+import { Mic, Play, QrCode, ShieldCheck, Sparkles } from "lucide-react";
 
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -169,6 +169,75 @@ export default function HomePage() {
                 Talk to Carol
               </Link>
             </Button>
+          </div>
+        </section>
+
+        <section id="follow-up" className="border-t border-border bg-secondary/30 py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
+              <div>
+                <p className="mb-4 inline-flex items-center rounded-full border border-border bg-card px-4 py-1.5 text-sm font-medium text-muted-foreground shadow-sm">
+                  New — the follow-up demo
+                </p>
+                <h2 className="text-3xl font-bold tracking-normal sm:text-4xl">
+                  The open house ends. <span className="text-primary">Your follow-up doesn&rsquo;t.</span>
+                </h2>
+                <p className="mt-4 leading-relaxed text-muted-foreground">
+                  Every visitor signs in on the digital guest roster, and their
+                  details go straight to your CRM. Then each guest receives a
+                  personal video message from you — recorded once, personalised
+                  with their name and the home they visited — in a branded
+                  email, delivered at the time you choose: right after the open
+                  house, that evening, or the next morning.
+                </p>
+                <ol className="mt-6 space-y-3 text-sm leading-relaxed">
+                  <li className="flex gap-3">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">1</span>
+                    <span className="pt-0.5">Guests sign in on the digital roster — name and email, no paper sheet.</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">2</span>
+                    <span className="pt-0.5">Their details land in your CRM, tagged with the property they visited.</span>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">3</span>
+                    <span className="pt-0.5">A personal video from you lands in their inbox — &ldquo;Hi, George. Thanks for visiting&rdquo; — at the send time you picked.</span>
+                  </li>
+                </ol>
+                <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                  <Button size="lg" asChild>
+                    <Link href="/email-demo">
+                      <Play className="mr-2 size-4" aria-hidden />
+                      Watch the follow-up demo
+                    </Link>
+                  </Button>
+                  <Button size="lg" variant="outline" asChild>
+                    <Link href="/book-a-demo">Book a live demo</Link>
+                  </Button>
+                </div>
+              </div>
+
+              <Link
+                href="/email-demo"
+                className="group relative block overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+                aria-label="Watch the open house follow-up demo video"
+              >
+                <img
+                  src="https://kctnaksisybxpsikbonz.supabase.co/storage/v1/object/public/audio-pages/propertypilot/email-demo-poster.jpg"
+                  alt="A PropertyPilot host recording a personal video follow-up for open house guests"
+                  className="aspect-video w-full object-cover"
+                  loading="lazy"
+                />
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition group-hover:bg-black/35">
+                  <span className="flex size-16 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-lg">
+                    <Play className="ml-1 size-7" aria-hidden />
+                  </span>
+                </span>
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-5 pb-4 pt-10 text-left text-sm font-medium text-white">
+                  84 seconds — see the follow-up every guest receives
+                </span>
+              </Link>
+            </div>
           </div>
         </section>
 
