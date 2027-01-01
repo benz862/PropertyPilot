@@ -184,10 +184,10 @@ export default function HomePage() {
                 </h2>
                 <p className="mt-4 leading-relaxed text-muted-foreground">
                   Every visitor signs in on the digital guest roster, and their
-                  details go straight to your CRM. Then each guest receives a
-                  personal video message from you — recorded once, personalised
-                  with their name and the home they visited — in a branded
-                  email, delivered at the time you choose: right after the open
+                  details go straight to your CRM. Then watch what lands in
+                  each guest&rsquo;s inbox: a personal video message from you —
+                  recorded once, personalised with their name and the home they
+                  visited — in a branded email, timed for right after the open
                   house, that evening, or the next morning.
                 </p>
                 <ol className="mt-6 space-y-3 text-sm leading-relaxed">
@@ -201,7 +201,7 @@ export default function HomePage() {
                   </li>
                   <li className="flex gap-3">
                     <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">3</span>
-                    <span className="pt-0.5">A personal video from you lands in their inbox — &ldquo;Hi, George. Thanks for visiting&rdquo; — at the send time you picked.</span>
+                    <span className="pt-0.5">Each guest gets a personal video in their inbox — &ldquo;Hi, George. Thanks for visiting&rdquo; — see the 84-second demo.</span>
                   </li>
                 </ol>
                 <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -217,6 +217,7 @@ export default function HomePage() {
                 </div>
               </div>
 
+              <div>
               <Link
                 href="/email-demo"
                 className="group relative block overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
@@ -234,9 +235,13 @@ export default function HomePage() {
                   </span>
                 </span>
                 <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-5 pb-4 pt-10 text-left text-sm font-medium text-white">
-                  84 seconds — see the follow-up every guest receives
+                  84 seconds — see the follow-up demo
                 </span>
               </Link>
+              <p className="mt-3 text-center text-sm text-muted-foreground">
+                Demo filmed with sample guest details.
+              </p>
+              </div>
             </div>
           </div>
         </section>
