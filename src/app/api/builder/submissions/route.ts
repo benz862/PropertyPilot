@@ -1,19 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
+import { seatSubmitError } from "@/lib/builder/allocation";
 import { getCurrentAccount, logActivity, newToken } from "@/lib/builder/auth";
 import {
   HOSTS,
   VOICES,
   packByTier,
   propertyCodeFromAddress,
-  voiceById,
 } from "@/lib/builder/config";
 import { builderDb, type BuilderSubmission } from "@/lib/builder/db";
 import { postOrderToGhl } from "@/lib/builder/ghl";
+import { buildPacketHost } from "@/lib/builder/host-packet";
 import {
   buildOrderPayload,
   computePricing,
+  countActiveSubmissions,
   packOwner,
   sendSubmissionEmails,
   slotUsage,
@@ -59,6 +61,16 @@ export async function POST(request: Request) {
     if (usage.remaining <= 0) {
       throw new Error("All of your pack's slots are in use. Mark a tour sold or buy another pack.");
     }
+    // Seat allocation gate — enforced here on the server, not just in
+    // the UI: a brokerage seat submits only within the slots its owner
+    // allocated to it, whatever the shared pack pool has left.
+    if (account.parent_id) {
+      const seatError = seatSubmitError({
+        allocated: account.allocated_slots ?? 0,
+        used: await countActiveSubmissions(account.id),
+      });
+      if (seatError) throw new Error(seatError);
+    }
 
     const form = await request.formData();
     const raw = form.get("packet");
@@ -84,6 +96,7 @@ export async function POST(request: Request) {
 
     const host = input.host as {
       avatarKind: string; avatarId: string; voiceKind: string; voiceId: string; rightsConfirmed: boolean;
+      displayName?: string;
     };
     if (host.avatarKind === "preset" && !HOSTS.some((h) => h.id === host.avatarId)) {
       throw new Error("Choose one of the preset hosts, or upload your own photo.");
@@ -189,37 +202,20 @@ export async function POST(request: Request) {
       },
       welcomePhotoName: welcomePhoto.name,
       rooms: rooms.map((room, i) => ({ ...room, photoName: roomPhotoNames[i] ?? "" })),
-      host: {
+      // The packet's host record (see host-packet.ts): the display
+      // name the host performs under for this tour, the preset behind
+      // it, and the matched-voice note keyed to the PRESET — a rename
+      // never changes which voice the host carries.
+      host: buildPacketHost({
         avatarKind: host.avatarKind,
-        avatarId: host.avatarKind === "preset" ? host.avatarId : null,
-        avatarName:
-          host.avatarKind === "preset"
-            ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "")
-            : "Your photo",
+        avatarId: host.avatarId,
         voiceKind: host.voiceKind,
-        voiceId: host.voiceKind === "preset" ? host.voiceId : null,
-        voiceName:
-          host.voiceKind === "preset"
-            ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "")
-            : "Your voice",
+        voiceId: host.voiceId,
+        displayName: typeof host.displayName === "string" ? host.displayName : "",
+        rightsConfirmed: Boolean(host.rightsConfirmed),
         customAvatarName,
         customVoiceName,
-        rightsConfirmed: Boolean(host.rightsConfirmed),
-        // When the chosen preset voice is the selected host's matched
-        // "own voice", record which host it belongs to.
-        voiceMatchedHostId:
-          host.voiceKind === "preset" &&
-          host.avatarKind === "preset" &&
-          voiceById(host.voiceId)?.hostId === host.avatarId
-            ? host.avatarId
-            : null,
-        voiceMatchedHostName:
-          host.voiceKind === "preset" &&
-          host.avatarKind === "preset" &&
-          voiceById(host.voiceId)?.hostId === host.avatarId
-            ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? null)
-            : null,
-      },
+      }),
       wardrobe: input.wardrobe ?? { presetId: "as-pictured", presetLabel: "As pictured on the host", top: "", bottom: "", notes: "" },
       logo,
       performance: input.performance ?? { emotion: "warm", gestures: "natural", realism: "high" },

@@ -1,6 +1,13 @@
 import { env } from "@/lib/env";
 
+import {
+  allocationTotals,
+  packShrinkError,
+  validateAllocationChange,
+  type SeatAllocationRow,
+} from "./allocation";
 import { hashPassword, logActivity, newToken, verifyPassword } from "./auth";
+import { hostPerformingLine } from "./host-packet";
 import {
   ADMIN_EMAIL,
   TOUR_BASE_DOLLARS,
@@ -165,6 +172,93 @@ export async function slotUsage(owner: BuilderAccount): Promise<{
   };
 }
 
+/** Live (active) tours one account holds against its slots. */
+export async function countActiveSubmissions(accountId: number): Promise<number> {
+  const { data } = await builderDb()
+    .from("builder_submissions")
+    .select("id")
+    .eq("account_id", accountId)
+    .eq("listing_status", "active");
+  return (data ?? []).length;
+}
+
+/* ------------------------------------------------------------------ */
+/* Brokerage seat slot allocation                                      */
+/* ------------------------------------------------------------------ */
+
+export interface SeatSlotRow extends SeatAllocationRow {
+  name: string;
+  email: string;
+}
+
+/** Every seat under this owner, with its allocation and live usage. */
+export async function listSeatSlotRows(owner: BuilderAccount): Promise<SeatSlotRow[]> {
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("id, email, name, allocated_slots")
+    .eq("parent_id", owner.id)
+    .order("created_at", { ascending: true });
+  const seats = (data ?? []) as {
+    id: number; email: string; name: string; allocated_slots: number | null;
+  }[];
+  const rows: SeatSlotRow[] = [];
+  for (const seat of seats) {
+    rows.push({
+      seatId: seat.id,
+      name: seat.name,
+      email: seat.email,
+      allocated: Math.max(0, seat.allocated_slots ?? 0),
+      used: await countActiveSubmissions(seat.id),
+    });
+  }
+  return rows;
+}
+
+/** The owner's allocation picture: pack size, per-seat rows, remainder. */
+export async function brokerageSlotSplit(owner: BuilderAccount): Promise<{
+  packSlots: number;
+  rows: SeatSlotRow[];
+  allocatedTotal: number;
+  unallocated: number;
+}> {
+  const rows = await listSeatSlotRows(owner);
+  const totals = allocationTotals(owner.pack_slots, rows);
+  return { packSlots: owner.pack_slots, rows, ...totals };
+}
+
+/**
+ * Set one seat's allocation. All rules (whole slots, never below the
+ * seat's live tours, sum never above the pack) are validated here on
+ * the server — the dashboard editor is only a form over this.
+ */
+export async function setSeatAllocation(
+  owner: BuilderAccount,
+  seatId: number,
+  next: number,
+): Promise<SeatSlotRow[]> {
+  const rows = await listSeatSlotRows(owner);
+  const verdict = validateAllocationChange({
+    packSlots: owner.pack_slots,
+    seats: rows,
+    seatId,
+    next,
+  });
+  if (!verdict.ok) throw new Error(verdict.error);
+  const { error } = await builderDb()
+    .from("builder_accounts")
+    .update({ allocated_slots: next })
+    .eq("id", seatId)
+    .eq("parent_id", owner.id);
+  if (error) throw new Error(error.message);
+  const seat = rows.find((r) => r.seatId === seatId);
+  await logActivity(
+    owner.id,
+    "seat_allocation",
+    `Allocated ${next} slot${next === 1 ? "" : "s"} to ${seat?.email ?? `seat ${seatId}`}`,
+  );
+  return listSeatSlotRows(owner);
+}
+
 /* ------------------------------------------------------------------ */
 /* Orders                                                              */
 /* ------------------------------------------------------------------ */
@@ -259,6 +353,18 @@ export async function activateOrder(order: BuilderOrder): Promise<BuilderOrder> 
   const db = builderDb();
   const pack = packByTier(order.tier);
   if (!pack) throw new Error("That order's pack is unknown.");
+  // Pack-shrink guard (the safe option, documented in allocation.ts):
+  // a pack change that would shrink the pack below the slots already
+  // allocated to the brokerage's agents is blocked — the team
+  // reallocates first, then the change goes through.
+  const { data: seatRows } = await db
+    .from("builder_accounts")
+    .select("allocated_slots")
+    .eq("parent_id", order.account_id);
+  const allocatedTotal = ((seatRows ?? []) as { allocated_slots: number | null }[])
+    .reduce((sum, r) => sum + Math.max(0, r.allocated_slots ?? 0), 0);
+  const shrinkError = packShrinkError({ newPackSlots: pack.slots, allocatedTotal });
+  if (shrinkError) throw new Error(shrinkError);
   const { data, error } = await db
     .from("builder_orders")
     .update({ status: "paid", paid_at: new Date().toISOString() })
@@ -692,8 +798,16 @@ export async function sendSubmissionEmails(input: {
   const from = env.resend.fromEmail;
   const listing = input.submission.packet.listing as ListingInput;
   if (!key || !from) return "not_configured";
+  const hostLine = hostPerformingLine(
+    (input.submission.packet.host ?? {}) as {
+      avatarName?: string;
+      displayName?: string | null;
+      presetName?: string | null;
+      voiceMatchedHostName?: string | null;
+    },
+  );
   const subject = `Your PropertyPilot tour is in — ${listing.address} (submission #${input.submission.id})`;
-  const text = `Hi ${input.account.name},\n\nYour tour for ${listingAddressLine(listing)} is in and queued for production.\nSubmission #${input.submission.id} · ${listing.address}\n\n— PropertyPilot`;
+  const text = `Hi ${input.account.name},\n\nYour tour for ${listingAddressLine(listing)} is in and queued for production.\nSubmission #${input.submission.id} · ${listing.address}${hostLine ? `\nYour host for this tour: ${hostLine}` : ""}\n\n— PropertyPilot`;
   try {
     const sends = await Promise.all([
       fetch("https://api.resend.com/emails", {

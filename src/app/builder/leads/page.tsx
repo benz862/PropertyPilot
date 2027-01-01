@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BuilderLeadsPage() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
   const leads = await listLeadsForAccount(account);
   const jobsByLead = await followupJobsByLead(
     leads.filter((l) => l.source === "guestbook").map((l) => l.id),

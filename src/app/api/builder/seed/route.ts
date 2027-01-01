@@ -27,6 +27,11 @@ interface SeedAccount {
   packPaid?: boolean;
   /** Create the order as pending_payment without activating the pack. */
   packPendingOrder?: boolean;
+  /** Seats: the brokerage owner's email. The seat shares the owner's
+      subdomain and pack; list the owner earlier in the accounts array. */
+  parentEmail?: string;
+  /** Seats: slots allocated to this seat from the owner's pack. */
+  allocatedSlots?: number;
 }
 
 interface SeedBody {
@@ -56,6 +61,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as SeedBody;
     const db = builderDb();
     const created: Record<string, number> = {};
+    const createdSubdomain: Record<string, string> = {};
 
     for (const seed of body.accounts ?? []) {
       const email = seed.email.toLowerCase();
@@ -65,7 +71,16 @@ export async function POST(request: Request) {
         .eq("email", email)
         .maybeSingle();
       let accountId = (existing as { id: number } | null)?.id ?? null;
-      const pack = packByTier(seed.packTier);
+      const parentId = seed.parentEmail ? created[seed.parentEmail.toLowerCase()] : undefined;
+      if (seed.parentEmail && !parentId) {
+        throw new Error(`Seed seat ${email}: parent ${seed.parentEmail} was not seeded first.`);
+      }
+      // Seats share the owner's subdomain and draw on the owner's pack;
+      // they never carry a pack of their own.
+      const subdomain = parentId
+        ? (createdSubdomain[seed.parentEmail!.toLowerCase()] ?? seed.subdomain)
+        : seed.subdomain;
+      const pack = parentId ? null : packByTier(seed.packTier);
       if (!accountId) {
         const { data, error } = await db
           .from("builder_accounts")
@@ -75,8 +90,10 @@ export async function POST(request: Request) {
             name: seed.name,
             brokerage: seed.brokerage,
             phone: seed.phone,
-            personal_subdomain: seed.subdomain,
+            personal_subdomain: subdomain,
             kind: seed.kind,
+            parent_id: parentId ?? null,
+            allocated_slots: seed.allocatedSlots ?? null,
             is_admin: Boolean(seed.isAdmin),
             pack_tier: pack && seed.packPaid ? pack.tier : null,
             pack_slots: pack && seed.packPaid ? pack.slots : 0,
@@ -87,8 +104,19 @@ export async function POST(request: Request) {
           .single();
         if (error) throw new Error(`Seed account ${email}: ${error.message}`);
         accountId = (data as { id: number }).id;
+      } else if (seed.allocatedSlots !== undefined || parentId) {
+        // Re-seed: keep an existing seat's parent and allocation exact.
+        const { error } = await db
+          .from("builder_accounts")
+          .update({
+            parent_id: parentId ?? null,
+            allocated_slots: seed.allocatedSlots ?? null,
+          })
+          .eq("id", accountId);
+        if (error) throw new Error(`Seed seat ${email}: ${error.message}`);
       }
       created[email] = accountId;
+      createdSubdomain[email] = subdomain;
 
       if (pack && (seed.packPaid || seed.packPendingOrder)) {
         const { data: existingOrder } = await db

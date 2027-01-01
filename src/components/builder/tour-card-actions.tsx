@@ -105,7 +105,7 @@ export function SignOutButton() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }),
     });
-    router.push("/builder/login");
+    router.push("/login");
     router.refresh();
   }
   return (

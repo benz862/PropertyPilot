@@ -21,6 +21,11 @@ import {
   voiceById,
   WHITE_LABEL_PRICE_DOLLARS,
 } from "@/lib/builder/config";
+import {
+  extractMlsFacts,
+  mlsFactsSummary,
+  type MlsFacts,
+} from "@/lib/builder/mls";
 
 const STEPS = [
   "Listing",
@@ -70,12 +75,17 @@ export function TourForm(props: {
   });
   const [mlsText, setMlsText] = useState("");
   const [mlsApproved, setMlsApproved] = useState(false);
+  const [mlsFacts, setMlsFacts] = useState<MlsFacts | null>(null);
+  const [mlsExtractedJson, setMlsExtractedJson] = useState("");
+  const [mlsBusy, setMlsBusy] = useState(false);
+  const [mlsNote, setMlsNote] = useState("");
+  const [mlsApplied, setMlsApplied] = useState(false);
   const [welcomeScript, setWelcomeScript] = useState("");
   const [welcomePhoto, setWelcomePhoto] = useState<File | null>(null);
   const [rooms, setRooms] = useState<RoomState[]>([]);
   const [host, setHost] = useState({
     avatarKind: "preset", avatarId: "maya", voiceKind: "preset", voiceId: "warm-female",
-    rightsConfirmed: false,
+    rightsConfirmed: false, displayName: "Maya",
   });
   const [customAvatar, setCustomAvatar] = useState<File | null>(null);
   const [customVoice, setCustomVoice] = useState<File | null>(null);
@@ -101,6 +111,75 @@ export function TourForm(props: {
 
   function updateListing(key: string, value: string) {
     setListing((l) => ({ ...l, [key]: value }));
+  }
+
+  /* MLS facts: paste-in and PDF upload run through the SAME
+     extraction (lib/builder/mls). Extracted facts wait in a review
+     list — prefilled is not saved; only the agent's confirm applies
+     them to the listing fields. */
+  function runMlsExtraction(text: string) {
+    setMlsFacts(extractMlsFacts(text));
+    setMlsApplied(false);
+    setMlsNote("");
+  }
+
+  async function uploadMlsPdf(file: File) {
+    setMlsBusy(true);
+    setMlsNote("");
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      const res = await fetch("/api/builder/mls", { method: "POST", body: formData });
+      const json = (await res.json()) as {
+        ok: boolean; error?: string; text?: string; facts?: MlsFacts;
+      };
+      if (!json.ok) {
+        setMlsNote(json.error ?? "That PDF couldn't be read.");
+        return;
+      }
+      // The sheet's text lands in the same box paste-in uses, so it
+      // travels with the packet identically; the facts wait for review.
+      setMlsText(json.text ?? "");
+      setMlsFacts(json.facts ?? null);
+      setMlsApplied(false);
+    } catch {
+      setMlsNote("That upload didn't go through — try again, or paste the MLS text instead.");
+    } finally {
+      setMlsBusy(false);
+    }
+  }
+
+  function setMlsFact(key: keyof MlsFacts, value: string) {
+    setMlsFacts((f) => (f ? { ...f, [key]: value } : f));
+    setMlsApplied(false);
+  }
+
+  function confirmMlsFacts() {
+    if (!mlsFacts) return;
+    setListing((l) => ({
+      ...l,
+      address: mlsFacts.address || l.address,
+      city: mlsFacts.city || l.city,
+      state: mlsFacts.state || l.state,
+      zip: mlsFacts.zip || l.zip,
+      price: mlsFacts.price || l.price,
+      beds: mlsFacts.beds || l.beds,
+      baths: mlsFacts.baths || l.baths,
+      sqft: mlsFacts.sqft || l.sqft,
+      propertyType: mlsFacts.propertyType || l.propertyType,
+      yearBuilt: mlsFacts.yearBuilt || l.yearBuilt,
+      description: mlsFacts.description || l.description,
+      lotSize: mlsFacts.lotSize || l.lotSize,
+      hoaFees: mlsFacts.hoaFees || l.hoaFees,
+      parking: mlsFacts.parking || l.parking,
+      pool: mlsFacts.pool || l.pool,
+      keyFeatures: mlsFacts.keyFeatures || l.keyFeatures,
+    }));
+    setMlsExtractedJson(JSON.stringify(mlsFacts));
+    // The same facts seed Carol's knowledge source when it's empty —
+    // the downstream place paste-in has always fed.
+    setKnowledgeSource((prev) => prev || mlsFactsSummary(mlsFacts));
+    setMlsApplied(true);
   }
   function setRoom(i: number, patch: Partial<RoomState>) {
     setRooms((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -170,21 +249,33 @@ export function TourForm(props: {
     Boolean(matchedVoice) && host.voiceKind === "preset" && host.voiceId === matchedVoice?.id;
 
   const promptSummary = useMemo(() => {
-    const hostName = host.avatarKind === "preset"
+    const presetName = host.avatarKind === "preset"
       ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "")
-      : "Your own photo as host";
+      : "";
+    const displayName = (host.displayName ?? "").trim();
+    const hostName = host.avatarKind === "preset"
+      ? (displayName || presetName)
+      : (displayName || "Your own photo as host");
+    const renamed =
+      host.avatarKind === "preset" && displayName !== "" && displayName !== presetName;
     const voiceName = host.voiceKind === "preset"
       ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "")
       : "Your own voice";
     const outfit = OUTFIT_PRESETS.find((o) => o.id === wardrobe.presetId)?.label ?? "";
     const placement = LOGO_PLACEMENTS.find((p) => p.id === logoPlacement)?.label ?? "";
-    const matchedNote =
+    const isMatchedVoice =
       host.voiceKind === "preset" &&
       host.avatarKind === "preset" &&
-      voiceById(host.voiceId)?.hostId === host.avatarId
-        ? ` (${hostName}'s own matched voice)`
-        : "";
-    return `${hostName} (host), ${voiceName}${matchedNote}. ${outfit}. Logo: ${whiteLabel ? placement : `PropertyPilot logo, ${placement}`}. ${performance.emotion} mood, ${performance.gestures} gestures, ${performance.realism} realism, static camera, host stands and speaks in each photo scene. Welcome at the welcome photo, then ${rooms.map((r) => r.name || "room").join(", ") || "no rooms"}. 9:16, 720p, captions on.`;
+      voiceById(host.voiceId)?.hostId === host.avatarId;
+    // The voice follows the PRESET; the name the host performs under
+    // is the display name. When they differ, the brief says both, and
+    // instructs production that scripts and intros use the new name.
+    const matchedNote = isMatchedVoice
+      ? renamed
+        ? ` (matched voice of preset ${presetName}, performing under the name ${displayName} — scripts and intros use ${displayName})`
+        : ` (${presetName}'s own matched voice)`
+      : "";
+    return `${hostName} (host${renamed ? `, preset ${presetName}` : ""}), ${voiceName}${matchedNote}. ${outfit}. Logo: ${whiteLabel ? placement : `PropertyPilot logo, ${placement}`}. ${performance.emotion} mood, ${performance.gestures} gestures, ${performance.realism} realism, static camera, host stands and speaks in each photo scene. Welcome at the welcome photo, then ${rooms.map((r) => r.name || "room").join(", ") || "no rooms"}. 9:16, 720p, captions on.`;
   }, [host, wardrobe, logoPlacement, whiteLabel, performance, rooms]);
 
   async function submit() {
@@ -204,7 +295,7 @@ export function TourForm(props: {
           lotSize: listing.lotSize, hoaFees: listing.hoaFees, parking: listing.parking,
           pool: listing.pool, keyFeatures: listing.keyFeatures,
         },
-        mls: { pastedText: mlsText, extractedJson: "", approved: mlsApproved },
+        mls: { pastedText: mlsText, extractedJson: mlsExtractedJson, approved: mlsApproved },
         welcomeScript,
         welcomeSeconds,
         welcomeDirection: { cameraMovement: "static", cameraCustom: "", avatarAction: "stand-speak", avatarActionCustom: "", notes: "" },
@@ -341,7 +432,73 @@ export function TourForm(props: {
       {step === 1 ? (
         <Card><CardContent className="space-y-4 pt-6">
           <p className="text-sm text-muted-foreground">Paste the MLS text if you have it — it travels with the packet so production and the Voice AI knowledge base work from the same facts.</p>
+          <div className="space-y-2 rounded-lg border p-3">
+            <Label>…or upload the MLS sheet (PDF)</Label>
+            <Input
+              type="file"
+              accept="application/pdf"
+              className={inputClass}
+              disabled={mlsBusy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void uploadMlsPdf(file);
+                e.target.value = "";
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              {mlsBusy
+                ? "Reading the sheet…"
+                : "The sheet's text drops into the box below and its facts are extracted for your review — the same extraction as paste-in. A scanned sheet with no text layer can't be read; paste-in stays the fallback."}
+            </p>
+          </div>
           <Textarea rows={10} value={mlsText} onChange={(e) => setMlsText(e.target.value)} placeholder="Paste MLS text here (optional)" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" className="h-11" disabled={!mlsText.trim()} onClick={() => runMlsExtraction(mlsText)}>
+              Extract the facts
+            </Button>
+            <span className="text-xs text-muted-foreground">Facts are extracted for review — nothing is applied until you confirm below.</span>
+          </div>
+          {mlsNote ? <p className="text-sm text-destructive">{mlsNote}</p> : null}
+          {mlsFacts ? (
+            <div className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
+              <p className="text-sm font-semibold">Check the extracted facts before they&apos;re used</p>
+              <p className="text-xs text-muted-foreground">
+                Edit anything that&apos;s off, then confirm. Until you do, the listing on Step 1 stays exactly as you left it — prefilled is not saved.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  ["address", "Street address"], ["city", "City"], ["state", "State"], ["zip", "ZIP"],
+                  ["price", "Price ($)"], ["beds", "Beds"], ["baths", "Baths"], ["sqft", "Sq ft"],
+                  ["yearBuilt", "Year built"], ["propertyType", "Property type"], ["lotSize", "Lot size"],
+                  ["hoaFees", "HOA fees"], ["parking", "Parking"], ["pool", "Pool"],
+                ] as [keyof MlsFacts, string][]).map(([key, label]) => (
+                  <div key={key} className="space-y-1">
+                    <Label className="text-xs">{label}</Label>
+                    <Input className="h-11" value={mlsFacts[key]} onChange={(e) => setMlsFact(key, e.target.value)} />
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Key features &amp; room details</Label>
+                <Textarea rows={3} value={mlsFacts.keyFeatures} onChange={(e) => setMlsFact("keyFeatures", e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Description (public remarks)</Label>
+                <Textarea rows={4} value={mlsFacts.description} onChange={(e) => setMlsFact("description", e.target.value)} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" className="h-11" onClick={confirmMlsFacts}>
+                  Use these facts
+                </Button>
+                <Button type="button" variant="ghost" className="h-11" onClick={() => { setMlsFacts(null); setMlsExtractedJson(""); setMlsApplied(false); }}>
+                  Discard
+                </Button>
+                {mlsApplied ? (
+                  <span className="text-sm text-muted-foreground">Applied to the listing on Step 1 — check it there before you submit.</span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={mlsApproved} onChange={(e) => setMlsApproved(e.target.checked)} className="size-4" />
             This MLS text is approved for use
@@ -401,6 +558,9 @@ export function TourForm(props: {
                           ...s,
                           avatarKind: "preset",
                           avatarId: h.id,
+                          // The name field starts from the preset's
+                          // own name; the member can rename from there.
+                          displayName: h.name,
                           // Picking a host picks their matched voice too
                           // (unless the member is using their own voice).
                           ...(s.voiceKind === "preset" && matched
@@ -433,7 +593,15 @@ export function TourForm(props: {
               ))}
               <button
                 type="button"
-                onClick={() => setHost((s) => ({ ...s, avatarKind: "custom" }))}
+                onClick={() =>
+                  setHost((s) => ({
+                    ...s,
+                    avatarKind: "custom",
+                    // A preset's name isn't yours — clear it so your
+                    // own name goes in the same field below.
+                    displayName: HOSTS.some((x) => x.name === s.displayName) ? "" : s.displayName,
+                  }))
+                }
                 className={`rounded-lg border p-3 text-left ${host.avatarKind === "custom" ? "border-primary bg-primary/5" : "border-border"}`}
               >
                 <span className="block font-medium">Be your own host</span>
@@ -446,6 +614,20 @@ export function TourForm(props: {
                 <Input type="file" accept="image/*" className={inputClass} onChange={(e) => setCustomAvatar(e.target.files?.[0] ?? null)} />
               </div>
             ) : null}
+            <div className="space-y-2">
+              <Label>Host&apos;s name on this tour</Label>
+              <Input
+                className={inputClass}
+                value={host.displayName}
+                onChange={(e) => setHost((s) => ({ ...s, displayName: e.target.value }))}
+                placeholder={host.avatarKind === "preset" ? (selectedHost?.name ?? "") : "Your name as host"}
+              />
+              <p className="text-xs text-muted-foreground">
+                {host.avatarKind === "preset"
+                  ? `Not stuck with the preset's name — rename ${selectedHost?.name ?? "your host"} for this tour and the scripts, intros and tour paperwork use the new name. The voice stays ${selectedHost?.name ?? "the preset"}'s matched voice, and the voice sample still introduces ${selectedHost?.name ?? "the preset"} by their own name — it's a demo of the voice.`
+                  : "Your name as it should be announced and shown for this tour."}
+              </p>
+            </div>
           </div>
           <div className="space-y-3">
             <h3 className="font-semibold">Voice</h3>
@@ -662,8 +844,8 @@ export function TourForm(props: {
             <div className="flex justify-between"><dt className="text-muted-foreground">Listing</dt><dd className="font-medium">{listing.address}, {listing.city}, {listing.state} {listing.zip}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Price</dt><dd className="font-medium">{listing.price ? `$${Number(listing.price).toLocaleString()}` : "—"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Videos</dt><dd className="font-medium">Welcome + {rooms.length} room{rooms.length === 1 ? "" : "s"}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Host</dt><dd className="font-medium">{host.avatarKind === "preset" ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "") : "Your photo"}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}{voiceIsMatched && selectedHost ? ` (${selectedHost.name}'s own voice)` : ""}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Host</dt><dd className="font-medium">{host.avatarKind === "preset" ? <>{(host.displayName ?? "").trim() || (selectedHost?.name ?? "")}{(host.displayName ?? "").trim() && selectedHost && (host.displayName ?? "").trim() !== selectedHost.name ? ` (preset ${selectedHost.name})` : ""}</> : ((host.displayName ?? "").trim() || "Your photo")}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}{voiceIsMatched && selectedHost ? ((host.displayName ?? "").trim() && (host.displayName ?? "").trim() !== selectedHost.name ? ` (${selectedHost.name}'s own voice, performing as ${(host.displayName ?? "").trim()})` : ` (${selectedHost.name}'s own voice)`) : ""}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Logo</dt><dd className="font-medium">{whiteLabel ? "Your branding (White Label)" : "PropertyPilot logo"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Voice AI</dt><dd className="font-medium">{voiceAi ? "Included (+$129)" : "Not included"}</dd></div>
             <div className="flex justify-between border-t pt-2"><dt className="font-medium">Tour total</dt><dd className="font-semibold">${totalDollars.toLocaleString()}</dd></div>

@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BuilderOrdersPage() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
   const owner = await packOwner(account);
   const orders = await listMyOrders(account);
 

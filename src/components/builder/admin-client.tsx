@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { hostPerformingLine } from "@/lib/builder/host-packet";
 
 interface AdminData {
   accounts: Record<string, unknown>[];
@@ -131,6 +132,14 @@ export function AdminClient() {
                   {s.property_code || packet.propertyCode
                     ? ` · House number (Carol code): ${str(s.property_code ?? packet.propertyCode)}`
                     : ""}
+                  {(() => {
+                    const host = (packet.host ?? {}) as {
+                      avatarName?: string; displayName?: string | null;
+                      presetName?: string | null; voiceMatchedHostName?: string | null;
+                    };
+                    const line = hostPerformingLine(host);
+                    return line ? ` · Host: ${line}` : "";
+                  })()}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <select

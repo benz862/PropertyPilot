@@ -3,14 +3,18 @@ import { redirect } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCurrentAccount } from "@/lib/builder/auth";
+import { getCurrentAccount, isAdmin } from "@/lib/builder/auth";
 import { PACKS, VOICE_AI_PRICE_DOLLARS, WHITE_LABEL_PRICE_DOLLARS } from "@/lib/builder/config";
 
 export const dynamic = "force-dynamic";
 
 export default async function BuilderLandingPage() {
   const account = await getCurrentAccount();
-  if (account) redirect("/builder/dashboard");
+  // The split that keeps pricing public-only: signed-in members never
+  // see this pricing page — they land on their dashboard (admins on
+  // the admin view). Pricing lives here, in the public buy flow, and
+  // nowhere in the signed-in member path.
+  if (account) redirect(isAdmin(account) ? "/builder/admin" : "/builder/dashboard");
 
   return (
     <div className="space-y-8 pb-10">
@@ -22,10 +26,10 @@ export default async function BuilderLandingPage() {
         </p>
         <div className="flex justify-center gap-2">
           <Button asChild className="h-12 px-6">
-            <Link href="/builder/register">Create your account</Link>
+            <Link href="/signup">Create your account</Link>
           </Button>
           <Button asChild variant="outline" className="h-12 px-6">
-            <Link href="/builder/login">Sign in</Link>
+            <Link href="/login">Sign in</Link>
           </Button>
         </div>
       </section>

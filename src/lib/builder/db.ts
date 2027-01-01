@@ -29,6 +29,10 @@ export interface BuilderAccount {
   personal_subdomain: string;
   kind: "agent" | "brokerage";
   parent_id: number | null;
+  /** Seats only: slots the brokerage owner has allocated to this seat
+      from the pack (migration 20270101160000). Null on owners/agents
+      and on seats the owner hasn't allocated yet — both read as 0. */
+  allocated_slots: number | null;
   is_admin: boolean;
   pack_tier: string | null;
   pack_slots: number;

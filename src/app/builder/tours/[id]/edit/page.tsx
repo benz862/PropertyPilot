@@ -16,7 +16,7 @@ export default async function EditTourPage({
   params: Promise<{ id: string }>;
 }) {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
   const { id } = await params;
   const submission = await getSubmission(Number(id));
   if (!submission || !(await accountOwnsSubmission(account, submission))) notFound();

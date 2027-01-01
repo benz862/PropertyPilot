@@ -12,7 +12,7 @@ export const metadata = { title: "Your calendar — PropertyPilot Tour Builder" 
     the buyer's details and the lead link; cancel/reschedule here. */
 export default async function BuilderCalendarPage() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
   const bookings = await listBookingsForAccount(account.id);
   const rows: BookingRow[] = bookings.map((b) => ({
     id: b.id,

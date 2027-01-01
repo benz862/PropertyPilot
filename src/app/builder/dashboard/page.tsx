@@ -5,12 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TourCardActions } from "@/components/builder/tour-card-actions";
+import { slotReading } from "@/lib/builder/allocation";
 import { getCurrentAccount } from "@/lib/builder/auth";
 import { guestbookUrl, packByTier, tourPageUrl } from "@/lib/builder/config";
 import { countUpcomingShowings } from "@/lib/builder/calendar";
 import { followupCountsBySubmission } from "@/lib/builder/followups";
 import {
   type ListingInput,
+  brokerageSlotSplit,
   listLeadsForAccount,
   listMySubmissions,
   packOwner,
@@ -27,7 +29,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default async function BuilderDashboardPage() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
 
   let body: React.ReactNode;
   try {
@@ -52,10 +54,52 @@ export default async function BuilderDashboardPage() {
         );
       }
     }
-    const slotsExhausted = !owner.pack_active || usage.remaining <= 0;
+    // The header reading: a seat reads against its own allocation,
+    // everyone else against the pack (family usage). Exact form:
+    // "X of Y slots" — used of total.
+    const isSeat = account.parent_id !== null;
+    const seatUsed = submissions.filter(
+      (s) => s.listing_status === "active" && s.account_id === account.id,
+    ).length;
+    const reading = slotReading({
+      isSeat,
+      familyUsed: usage.used,
+      packSlots: owner.pack_slots,
+      seatUsed,
+      seatAllocated: account.allocated_slots ?? 0,
+    });
+    const firstName = (account.name ?? "").trim().split(/\s+/)[0] ?? "";
+    const split =
+      account.kind === "brokerage" && !isSeat
+        ? await brokerageSlotSplit(owner).catch(() => null)
+        : null;
+    const slotsExhausted = !owner.pack_active || reading.total - reading.used <= 0;
 
     body = (
       <div className="space-y-4 pb-10">
+        {/* Greeting and the slot reading, together at the very top. */}
+        <div className="flex flex-wrap items-end justify-between gap-2 pt-2">
+          <div>
+            <p className="text-2xl font-bold">
+              Welcome back{firstName ? `, ${firstName}` : ""}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {account.name}
+              {account.brokerage ? ` · ${account.brokerage}` : ""}
+            </p>
+          </div>
+          {owner.pack_active ? (
+            <p className="text-right text-lg font-semibold leading-tight">
+              {reading.used} of {reading.total} slots
+              <span className="block text-xs font-normal text-muted-foreground">
+                {isSeat ? "Your allocated share of the team pack" : pack ? pack.label : ""}
+              </span>
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">No active pack yet</p>
+          )}
+        </div>
+
         {/* Buyer leads get top billing — they are why realtors renew. */}
         <Link href="/builder/leads" className="block">
           <div className="flex items-center justify-between rounded-xl bg-primary px-4 py-3 text-primary-foreground">
@@ -98,8 +142,10 @@ export default async function BuilderDashboardPage() {
           <p className="text-sm">
             {owner.pack_active && pack ? (
               <>
-                <strong>{pack.label}</strong> · {usage.used} of {owner.pack_slots} slots used
-                {usage.sold > 0 ? ` · ${usage.sold} sold` : ""} · {usage.remaining} left
+                <strong>{reading.used} of {reading.total} slots</strong> · {pack.label}
+                {isSeat
+                  ? <> · allocated to you by {owner.brokerage || owner.name}</>
+                  : <>{usage.sold > 0 ? ` · ${usage.sold} sold` : ""} · {usage.remaining} left in the pack</>}
               </>
             ) : (
               <span>No active pack yet — pick one to start building tours.</span>
@@ -115,6 +161,35 @@ export default async function BuilderDashboardPage() {
             </Button>
           )}
         </div>
+
+        {/* Brokerage owners see the split: who holds what, and what's left. */}
+        {split && split.packSlots > 1 ? (
+          <div className="space-y-2 rounded-xl border px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold">
+                Team slots — {split.allocatedTotal} of {split.packSlots} allocated
+              </p>
+              <Link href="/builder/seats" className="font-medium text-primary underline">
+                Manage seats &amp; slots
+              </Link>
+            </div>
+            {split.rows.length === 0 ? (
+              <p className="text-muted-foreground">No agents yet — every slot is unallocated.</p>
+            ) : (
+              split.rows.map((r) => (
+                <div key={r.seatId} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {r.name} <span className="text-muted-foreground">({r.email})</span>
+                  </span>
+                  <span className="font-medium">{r.used} of {r.allocated} slots</span>
+                </div>
+              ))
+            )}
+            <p className="text-muted-foreground">
+              Unallocated: {split.unallocated} slot{split.unallocated === 1 ? "" : "s"} — yours to assign or use.
+            </p>
+          </div>
+        ) : null}
 
         <h2 className="pt-2 text-xl font-bold">My Tours</h2>
         {submissions.length === 0 ? (

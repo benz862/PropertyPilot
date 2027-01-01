@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { createSession, destroySession } from "@/lib/builder/auth";
+import { createSession, destroySession, isAdmin } from "@/lib/builder/auth";
 import { loginAccount, registerAccount } from "@/lib/builder/service";
 
 export async function POST(request: Request) {
@@ -30,7 +30,10 @@ export async function POST(request: Request) {
     if (action === "login") {
       const account = await loginAccount(body.email ?? "", body.password ?? "");
       await createSession(account.id);
-      return NextResponse.json({ ok: true, accountId: account.id });
+      // The sign-in door is shared (website /login IS the Tour Builder
+      // login); the client lands each role where it belongs — members
+      // on their dashboard, admins on the admin view.
+      return NextResponse.json({ ok: true, accountId: account.id, isAdmin: isAdmin(account) });
     }
 
     return NextResponse.json({ ok: false, error: "Unknown action." }, { status: 400 });

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BuilderAdminPage() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/builder/login");
+  if (!account) redirect("/login");
   if (!isAdmin(account)) redirect("/builder/dashboard");
   return (
     <div>

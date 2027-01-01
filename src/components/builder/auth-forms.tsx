@@ -7,13 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-async function postAuth(body: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
+async function postAuth(
+  body: Record<string, string>,
+): Promise<{ ok: boolean; error?: string; isAdmin?: boolean }> {
   const res = await fetch("/api/builder/auth", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return (await res.json()) as { ok: boolean; error?: string };
+  return (await res.json()) as { ok: boolean; error?: string; isAdmin?: boolean };
 }
 
 export function BuilderLoginForm() {
@@ -30,7 +32,10 @@ export function BuilderLoginForm() {
     const result = await postAuth({ action: "login", email, password });
     setBusy(false);
     if (result.ok) {
-      router.push("/builder/dashboard");
+      // Role-based landing, and never a pricing or payment step: a
+      // member with a paid pack goes straight to the dashboard where
+      // their pack and slots are; admins go to the admin view.
+      router.push(result.isAdmin ? "/builder/admin" : "/builder/dashboard");
       router.refresh();
     } else {
       setError(result.error ?? "Sign-in failed.");
@@ -58,7 +63,8 @@ export function BuilderLoginForm() {
 export function BuilderRegisterForm() {
   const router = useRouter();
   const [form, setForm] = useState({
-    name: "",
+    firstName: "",
+    lastName: "",
     email: "",
     password: "",
     brokerage: "",
@@ -77,10 +83,26 @@ export function BuilderRegisterForm() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const result = await postAuth({ action: "register", ...form });
+    // The account stores a single name; first + last are captured
+    // separately (the dashboard greets by first name) and stored
+    // joined, exactly as the data model has always held them.
+    // "Company" is the account's brokerage/company field.
+    const result = await postAuth({
+      action: "register",
+      name: `${form.firstName} ${form.lastName}`.trim(),
+      email: form.email,
+      password: form.password,
+      brokerage: form.brokerage,
+      phone: form.phone,
+      personalSubdomain: form.personalSubdomain,
+      kind: form.kind,
+    });
     setBusy(false);
     if (result.ok) {
-      router.push("/builder/orders");
+      // Straight to the dashboard — no payment wall after sign-up.
+      // Buying a pack is a deliberate action from the dashboard, and
+      // members who already paid simply see their pack there.
+      router.push("/builder/dashboard");
       router.refresh();
     } else {
       setError(result.error ?? "Registration failed.");
@@ -89,25 +111,31 @@ export function BuilderRegisterForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor="name">Your name</Label>
-        <Input id="name" required value={form.name} onChange={(e) => set("name", e.target.value)} className="h-12" />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <Label htmlFor="firstName">First name</Label>
+          <Input id="firstName" required value={form.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="given-name" className="h-12" />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="lastName">Last name</Label>
+          <Input id="lastName" required value={form.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="family-name" className="h-12" />
+        </div>
       </div>
       <div className="space-y-2">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" type="email" required value={form.email} onChange={(e) => set("email", e.target.value)} className="h-12" />
+        <Input id="email" type="email" required value={form.email} onChange={(e) => set("email", e.target.value)} autoComplete="email" className="h-12" />
       </div>
       <div className="space-y-2">
         <Label htmlFor="password">Password (8+ characters)</Label>
         <Input id="password" type="password" required minLength={8} value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className="h-12" />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="brokerage">Brokerage</Label>
-        <Input id="brokerage" value={form.brokerage} onChange={(e) => set("brokerage", e.target.value)} className="h-12" />
+        <Label htmlFor="brokerage">Company</Label>
+        <Input id="brokerage" value={form.brokerage} onChange={(e) => set("brokerage", e.target.value)} autoComplete="organization" className="h-12" />
       </div>
       <div className="space-y-2">
         <Label htmlFor="phone">Phone</Label>
-        <Input id="phone" type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} className="h-12" />
+        <Input id="phone" type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} autoComplete="tel" className="h-12" />
       </div>
       <div className="space-y-2">
         <Label htmlFor="subdomain">Your tour address</Label>

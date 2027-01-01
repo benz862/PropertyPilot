@@ -33,8 +33,8 @@ export default async function BuilderLayout({
           </nav>
         ) : (
           <nav className="flex items-center gap-1 text-sm">
-            <Link className="rounded-lg px-3 py-2 hover:bg-muted" href="/builder/login">Sign in</Link>
-            <Link className="rounded-lg bg-primary px-3 py-2 font-medium text-primary-foreground" href="/builder/register">
+            <Link className="rounded-lg px-3 py-2 hover:bg-muted" href="/login">Sign in</Link>
+            <Link className="rounded-lg bg-primary px-3 py-2 font-medium text-primary-foreground" href="/signup">
               Get started
             </Link>
           </nav>
