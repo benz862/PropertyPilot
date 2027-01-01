@@ -4,7 +4,13 @@ import { notFound } from "next/navigation";
 import { Bath, BedDouble, Mail, Phone, Play, Ruler } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { getMember } from "@/data/members";
+import { getMember, members } from "@/data/members";
+
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return members.map((m) => ({ member: m.subdomain }));
+}
 
 interface PageProps {
   params: Promise<{ member: string }>;
@@ -19,7 +25,7 @@ export async function generateMetadata({
     return { title: "Member tours · PropertyPilot" };
   }
   return {
-    title: `${found.agentName} · ${found.brokerage} · PropertyPilot`,
+    title: `${found.agentName} · ${found.brokerage}`,
     description: `Video home tours from ${found.agentName} of ${found.brokerage}, powered by PropertyPilot.`,
   };
 }

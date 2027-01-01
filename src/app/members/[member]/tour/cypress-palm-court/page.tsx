@@ -4,7 +4,13 @@ import { notFound } from "next/navigation";
 import { CalendarCheck, ClipboardList, Phone } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { getMember, getTour } from "@/data/members";
+import { getMember, getTour, members } from "@/data/members";
+
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return members.map((m) => ({ member: m.subdomain }));
+}
 
 const TOUR_SLUG = "cypress-palm-court";
 
