@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 
 import { listingAddressLine } from "@/lib/builder/config";
-import { formatPrice } from "@/lib/utils";
 import { getFollowupWatchData } from "@/lib/builder/followups";
 import type { ListingInput } from "@/lib/builder/service";
 
@@ -54,7 +53,13 @@ export default async function FollowupWatchPage({
           </h1>
           <p className="text-muted-foreground">{listingAddressLine(listing)}</p>
           {listing.price != null ? (
-            <p className="text-lg font-semibold">{formatPrice(listing.price)}</p>
+            <p className="text-lg font-semibold">
+              {new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: "USD",
+                maximumFractionDigits: 0,
+              }).format(listing.price)}
+            </p>
           ) : null}
         </div>
 
