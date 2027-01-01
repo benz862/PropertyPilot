@@ -6,6 +6,7 @@ import {
   HOSTS,
   VOICES,
   packByTier,
+  propertyCodeFromAddress,
 } from "@/lib/builder/config";
 import { builderDb, type BuilderSubmission } from "@/lib/builder/db";
 import { postOrderToGhl } from "@/lib/builder/ghl";
@@ -234,6 +235,7 @@ export async function POST(request: Request) {
         subdomain: account.personal_subdomain,
         personalSubdomain: account.personal_subdomain,
       },
+      propertyCode: propertyCodeFromAddress(listing.address),
       promptSummary: String(input.promptSummary ?? ""),
       totals: { totalSeconds, creditsLaunch: 0, creditsStandard: 0 },
       adminUnlimited: false,
@@ -254,6 +256,7 @@ export async function POST(request: Request) {
         account_id: account.id,
         manage_token: newToken(),
         packet,
+        property_code: propertyCodeFromAddress(listing.address),
       })
       .select("*")
       .single();

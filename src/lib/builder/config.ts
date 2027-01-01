@@ -161,6 +161,18 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * The property code Carol uses as the backup identifier is simply the
+ * house number from the property's own address — "14108 Cypress Palm
+ * Court" -> "14108". Derived at submission time; no assignment or
+ * reservation. If two active listings ever share a house number, the
+ * street name in Carol's confirm-back disambiguates, by design.
+ */
+export function propertyCodeFromAddress(address: string): string | null {
+  const match = /^\s*(\d+)\s+/.exec(address ?? "");
+  return match?.[1] ?? null;
+}
+
 /** "14108 Cypress Palm Court" -> "cypress-palm-court" (street name without the number). */
 export function tourSlugFromAddress(address: string): string {
   const withoutNumber = address.replace(/^\s*\d+\s+/, "");

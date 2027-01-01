@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentAccount, logActivity } from "@/lib/builder/auth";
+import { propertyCodeFromAddress } from "@/lib/builder/config";
 import { builderDb } from "@/lib/builder/db";
 import { postOrderToGhl } from "@/lib/builder/ghl";
 import {
@@ -80,6 +81,7 @@ export async function POST(
 
     const packet = { ...submission.packet };
     packet.listing = { ...(packet.listing as ListingInput), ...edits.listing };
+    packet.propertyCode = propertyCodeFromAddress(edits.listing.address);
     if (edits.mls) packet.mls = edits.mls;
     const welcome = { ...(packet.welcome as { script: string; seconds: number }) };
     welcome.script = edits.welcomeScript;
@@ -116,6 +118,7 @@ export async function POST(
       .from("builder_submissions")
       .update({
         packet,
+        property_code: propertyCodeFromAddress(edits.listing.address),
         revision,
         ghl_status: ghl.status,
         ghl_detail: ghl.detail,

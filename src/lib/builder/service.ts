@@ -10,6 +10,7 @@ import {
   listingAddressLine,
   listingTag,
   packByTier,
+  propertyCodeFromAddress,
 } from "./config";
 import {
   builderDb,
@@ -336,6 +337,8 @@ export interface ListingInput {
   yearBuilt: number | null;
   headline: string;
   description: string;
+  /** Subdivision / community name, when the listing carries one. */
+  community?: string;
   lotSize?: string;
   hoaFees?: string;
   parking?: string;
@@ -385,6 +388,9 @@ export function buildOrderPayload(input: {
     pack_label: pack.label,
     total_dollars: pricing.totalDollars,
     personal_subdomain: input.account.personal_subdomain,
+    property_code:
+      (packet.propertyCode as string | null | undefined) ??
+      propertyCodeFromAddress(listing.address),
   };
   if (input.revision && input.revision > 0) {
     payload.is_revision = true;
@@ -530,6 +536,83 @@ export async function captureLead(input: {
     .update({ ghl_status: result.status, ghl_detail: result.detail })
     .eq("id", lead.id);
   return { ...lead, ghl_status: result.status, ghl_detail: result.detail };
+}
+
+/* ------------------------------------------------------------------ */
+/* Voice AI (Carol) — property identification                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One identification record per Voice-AI-enabled active listing.
+ *
+ * Intended call flow for the phone voice agent (Carol), which lives in
+ * GoHighLevel/ElevenLabs — this is the data half, exposed at
+ * GET /api/builder/voice-listings:
+ *   1. Carol asks which property the caller means.
+ *   2. She fuzzy-matches the spoken address — street number + street
+ *      name, or the community/subdivision name — against these records.
+ *   3. She confirms the match back to the caller ("14108 Cypress Palm
+ *      Court in The Palms at Cypress — is that the one?").
+ *   4. On confirmation she loads that listing's knowledgeSource as her
+ *      facts for the call.
+ *   5. If there is no clean match, she falls back to the property code:
+ *      the house number from the address ("What's the house number?").
+ *      A shared house number is disambiguated by the street name in the
+ *      confirm-back, by design.
+ */
+export interface VoiceAiListing {
+  submissionId: number;
+  propertyCode: string | null;
+  address: string;
+  streetAddress: string;
+  city: string;
+  state: string;
+  zip: string;
+  community: string | null;
+  agentName: string;
+  agentBrokerage: string;
+  subdomain: string;
+  knowledgeSource: string;
+}
+
+export async function listVoiceAiListings(): Promise<VoiceAiListing[]> {
+  const db = builderDb();
+  const { data } = await db
+    .from("builder_submissions")
+    .select("*")
+    .eq("listing_status", "active")
+    .order("created_at", { ascending: false });
+  const rows = (data ?? []) as BuilderSubmission[];
+  const out: VoiceAiListing[] = [];
+  for (const row of rows) {
+    const voiceAi = row.packet.voiceAi as
+      | { included?: boolean; knowledgeSource?: string }
+      | undefined;
+    if (!voiceAi?.included) continue;
+    const listing = row.packet.listing as ListingInput;
+    const agent = row.packet.agent as { name: string; brokerage: string };
+    const { data: accountRow } = await db
+      .from("builder_accounts")
+      .select("personal_subdomain")
+      .eq("id", row.account_id)
+      .maybeSingle();
+    out.push({
+      submissionId: row.id,
+      propertyCode: row.property_code ?? propertyCodeFromAddress(listing.address),
+      address: listingAddressLine(listing),
+      streetAddress: listing.address,
+      city: listing.city,
+      state: listing.state,
+      zip: listing.zip,
+      community: listing.community ?? null,
+      agentName: agent?.name ?? "",
+      agentBrokerage: agent?.brokerage ?? "",
+      subdomain:
+        (accountRow as { personal_subdomain: string } | null)?.personal_subdomain ?? "",
+      knowledgeSource: voiceAi.knowledgeSource ?? "",
+    });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */

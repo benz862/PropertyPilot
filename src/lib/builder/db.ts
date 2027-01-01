@@ -63,6 +63,7 @@ export interface BuilderSubmission {
   status: "submitted" | "in_production" | "delivered";
   listing_status: "active" | "sold";
   packet: Record<string, unknown>;
+  property_code: string | null;
   revision: number;
   ghl_status: string;
   ghl_detail: string;

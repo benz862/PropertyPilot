@@ -127,6 +127,9 @@ export function AdminClient() {
                 </div>
                 <p className="mt-1 text-muted-foreground">
                   {money(listing.price)} · GHL: {str(s.ghl_status)} · Email: {str(s.email_status)}
+                  {s.property_code || packet.propertyCode
+                    ? ` · House number (Carol code): ${str(s.property_code ?? packet.propertyCode)}`
+                    : ""}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <select

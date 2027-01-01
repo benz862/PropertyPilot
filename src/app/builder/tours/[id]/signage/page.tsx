@@ -64,6 +64,13 @@ export default async function SignagePage({
         tourQr,
         tourUrl.replace("https://", ""),
       )}
+      {(submission.packet.voiceAi as { included?: boolean } | undefined)?.included &&
+      (submission.property_code ?? (submission.packet.propertyCode as string | undefined)) ? (
+        <p className="-mt-6 pb-10 text-center text-base font-medium print:pb-0">
+          Ask Carol about this home: say the address, or house number{" "}
+          {submission.property_code ?? (submission.packet.propertyCode as string)}
+        </p>
+      ) : null}
       {rooms.map((room) =>
         sign(
           `Watch: ${room.name}`,

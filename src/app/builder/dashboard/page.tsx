@@ -132,6 +132,13 @@ export default async function BuilderDashboardPage() {
                         {listing.city}, {listing.state} {listing.zip}
                         {listing.price ? ` · $${listing.price.toLocaleString()}` : ""}
                       </p>
+                      {(s.packet.voiceAi as { included?: boolean } | undefined)?.included &&
+                      (s.property_code ?? (s.packet.propertyCode as string | undefined)) ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Carol finds this home by its address — or house number{" "}
+                          {s.property_code ?? (s.packet.propertyCode as string)}
+                        </p>
+                      ) : null}
                     </div>
                     <TourCardActions
                       tour={{

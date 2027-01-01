@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { hashPassword, newToken } from "@/lib/builder/auth";
-import { packByTier } from "@/lib/builder/config";
+import { packByTier, propertyCodeFromAddress } from "@/lib/builder/config";
 import { builderDb } from "@/lib/builder/db";
 
 /**
@@ -134,6 +134,9 @@ export async function POST(request: Request) {
           .insert({
             account_id: accountId,
             manage_token: newToken(),
+            property_code:
+              (body.submission.packet.propertyCode as string | undefined) ??
+              propertyCodeFromAddress(listing.address ?? ""),
             status: body.submission.status,
             listing_status: body.submission.listingStatus,
             packet: body.submission.packet,
