@@ -11,7 +11,7 @@ const MEMBER_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
  * static assets are left untouched.
  */
 export function middleware(request: NextRequest) {
-  const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
+  const host = ((request.headers.get("host") ?? "").split(":")[0] ?? "").toLowerCase();
 
   // Apex and www keep the normal site.
   if (host === APEX_DOMAIN || host === `www.${APEX_DOMAIN}`) {
