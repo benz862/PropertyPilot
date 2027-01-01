@@ -77,32 +77,68 @@ export interface PresetHost {
   id: string;
   name: string;
   blurb: string;
+  /** Voice-sample audio (public asset, named by host id). The form hides
+      the hear control until the file actually exists. */
+  sampleSrc: string;
+}
+
+/** The one standard line every host sample speaks. */
+export const HOST_SAMPLE_LINE =
+  "Hi, I'm <Name> — welcome to this beautiful home. Come on in, and let me show you around.";
+
+export function hostSampleSrc(hostId: string): string {
+  return `/builder/host-samples/${hostId}.mp3`;
 }
 
 export const HOSTS: PresetHost[] = [
-  { id: "maya", name: "Maya", blurb: "Warm, polished, confident" },
-  { id: "daniel", name: "Daniel", blurb: "Steady, friendly, assured" },
-  { id: "sofia", name: "Sofia", blurb: "Bright, elegant, welcoming" },
-  { id: "robert", name: "Robert", blurb: "Calm, seasoned, trustworthy" },
-  { id: "priya", name: "Priya", blurb: "Crisp, warm, professional" },
-  { id: "arjun", name: "Arjun", blurb: "Energetic, clear, upbeat" },
-  { id: "jasmine", name: "Jasmine", blurb: "Relaxed, personable, natural" },
-  { id: "marcus", name: "Marcus", blurb: "Confident, smooth, engaging" },
-  { id: "mei-lin", name: "Mei-Lin", blurb: "Gentle, precise, gracious" },
-  { id: "kenji", name: "Kenji", blurb: "Composed, clear, courteous" },
+  { id: "maya", name: "Maya", blurb: "Warm, polished, confident", sampleSrc: hostSampleSrc("maya") },
+  { id: "daniel", name: "Daniel", blurb: "Steady, friendly, assured", sampleSrc: hostSampleSrc("daniel") },
+  { id: "sofia", name: "Sofia", blurb: "Bright, elegant, welcoming", sampleSrc: hostSampleSrc("sofia") },
+  { id: "robert", name: "Robert", blurb: "Calm, seasoned, trustworthy", sampleSrc: hostSampleSrc("robert") },
+  { id: "priya", name: "Priya", blurb: "Crisp, warm, professional", sampleSrc: hostSampleSrc("priya") },
+  { id: "arjun", name: "Arjun", blurb: "Energetic, clear, upbeat", sampleSrc: hostSampleSrc("arjun") },
+  { id: "jasmine", name: "Jasmine", blurb: "Relaxed, personable, natural", sampleSrc: hostSampleSrc("jasmine") },
+  { id: "marcus", name: "Marcus", blurb: "Confident, smooth, engaging", sampleSrc: hostSampleSrc("marcus") },
+  { id: "mei-lin", name: "Mei-Lin", blurb: "Gentle, precise, gracious", sampleSrc: hostSampleSrc("mei-lin") },
+  { id: "kenji", name: "Kenji", blurb: "Composed, clear, courteous", sampleSrc: hostSampleSrc("kenji") },
 ];
 
 export interface PresetVoice {
   id: string;
   name: string;
+  /** When set, this voice is the matched "own voice" of that preset host:
+      cast to who the host is (age, gender, natural speech style).
+      Selecting the host in the form auto-selects this voice; the member
+      can still override with any other voice or their own upload. */
+  hostId?: string;
 }
 
 export const VOICES: PresetVoice[] = [
-  { id: "warm-female", name: "Warm & Friendly — Female" },
-  { id: "confident-male", name: "Confident & Polished — Male" },
-  { id: "bright-female", name: "Bright & Energetic — Female" },
-  { id: "calm-male", name: "Calm & Authoritative — Male" },
+  // The four generic voices — also the matched voices for Maya, Daniel,
+  // Jasmine and Robert. They remain available to everyone as alternates.
+  { id: "warm-female", name: "Warm & Friendly — Female", hostId: "maya" },
+  { id: "confident-male", name: "Confident & Polished — Male", hostId: "daniel" },
+  { id: "bright-female", name: "Bright & Energetic — Female", hostId: "jasmine" },
+  { id: "calm-male", name: "Calm & Authoritative — Male", hostId: "robert" },
+  // Matched voices cast for the remaining hosts.
+  { id: "sofia-latina-warm", name: "Warm & Natural — Female · Latina warmth", hostId: "sofia" },
+  { id: "priya-indian-warm", name: "Warm — Female · Indian English", hostId: "priya" },
+  { id: "arjun-indian-friendly", name: "Friendly — Male · Indian English", hostId: "arjun" },
+  { id: "marcus-deep-warm", name: "Deep & Warm — Male · natural African American", hostId: "marcus" },
+  { id: "mei-lin-clear", name: "Calm & Clear — Female · light Chinese accent", hostId: "mei-lin" },
+  { id: "kenji-measured", name: "Calm & Measured — Male · light Japanese accent", hostId: "kenji" },
 ];
+
+export function voiceById(id: string | null | undefined): PresetVoice | null {
+  if (!id) return null;
+  return VOICES.find((v) => v.id === id) ?? null;
+}
+
+/** The matched "own voice" for a preset host, if one is cast for them. */
+export function matchedVoiceForHost(hostId: string | null | undefined): PresetVoice | null {
+  if (!hostId) return null;
+  return VOICES.find((v) => v.hostId === hostId) ?? null;
+}
 
 export const OUTFIT_PRESETS: { id: string; label: string }[] = [
   { id: "as-pictured", label: "As pictured on the host" },

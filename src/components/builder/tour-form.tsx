@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,8 @@ import {
   TOUR_BASE_DOLLARS,
   VOICES,
   VOICE_AI_PRICE_DOLLARS,
+  matchedVoiceForHost,
+  voiceById,
   WHITE_LABEL_PRICE_DOLLARS,
 } from "@/lib/builder/config";
 
@@ -111,6 +113,62 @@ export function TourForm(props: {
     setRooms((rs) => rs.filter((_, idx) => idx !== i));
   }
 
+  /* Host voice samples: hover (desktop) or the Hear button (mobile)
+     plays the host speaking the standard line in their matched voice.
+     Playing a sample never changes the selection, only one plays at a
+     time, and hosts whose sample file doesn't exist yet show no
+     control at all. */
+  const sampleAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingSample, setPlayingSample] = useState<string | null>(null);
+  const [samplesAvailable, setSamplesAvailable] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    for (const h of HOSTS) {
+      fetch(h.sampleSrc, { method: "HEAD" })
+        .then((res) => {
+          if (!cancelled && res.ok) setSamplesAvailable((m) => ({ ...m, [h.id]: true }));
+        })
+        .catch(() => {
+          /* Sample not produced yet — the control stays hidden. */
+        });
+    }
+    return () => {
+      cancelled = true;
+      sampleAudioRef.current?.pause();
+    };
+  }, []);
+
+  function playSample(hostId: string) {
+    const hostDef = HOSTS.find((h) => h.id === hostId);
+    if (!hostDef) return;
+    if (playingSample === hostId) {
+      sampleAudioRef.current?.pause();
+      setPlayingSample(null);
+      return;
+    }
+    sampleAudioRef.current?.pause();
+    const audio = new Audio(hostDef.sampleSrc);
+    sampleAudioRef.current = audio;
+    audio.onended = () => setPlayingSample(null);
+    audio.onerror = () => {
+      setPlayingSample(null);
+      setSamplesAvailable((m) => ({ ...m, [hostId]: false }));
+    };
+    setPlayingSample(hostId);
+    void audio.play().catch(() => setPlayingSample(null));
+  }
+
+  function hoverSample(hostId: string) {
+    if (playingSample !== hostId) playSample(hostId);
+  }
+
+  const selectedHost =
+    host.avatarKind === "preset" ? (HOSTS.find((h) => h.id === host.avatarId) ?? null) : null;
+  const matchedVoice = selectedHost ? matchedVoiceForHost(selectedHost.id) : null;
+  const voiceIsMatched =
+    Boolean(matchedVoice) && host.voiceKind === "preset" && host.voiceId === matchedVoice?.id;
+
   const promptSummary = useMemo(() => {
     const hostName = host.avatarKind === "preset"
       ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "")
@@ -120,7 +178,13 @@ export function TourForm(props: {
       : "Your own voice";
     const outfit = OUTFIT_PRESETS.find((o) => o.id === wardrobe.presetId)?.label ?? "";
     const placement = LOGO_PLACEMENTS.find((p) => p.id === logoPlacement)?.label ?? "";
-    return `${hostName} (host), ${voiceName}. ${outfit}. Logo: ${whiteLabel ? placement : `PropertyPilot logo, ${placement}`}. ${performance.emotion} mood, ${performance.gestures} gestures, ${performance.realism} realism, static camera, host stands and speaks in each photo scene. Welcome at the welcome photo, then ${rooms.map((r) => r.name || "room").join(", ") || "no rooms"}. 9:16, 720p, captions on.`;
+    const matchedNote =
+      host.voiceKind === "preset" &&
+      host.avatarKind === "preset" &&
+      voiceById(host.voiceId)?.hostId === host.avatarId
+        ? ` (${hostName}'s own matched voice)`
+        : "";
+    return `${hostName} (host), ${voiceName}${matchedNote}. ${outfit}. Logo: ${whiteLabel ? placement : `PropertyPilot logo, ${placement}`}. ${performance.emotion} mood, ${performance.gestures} gestures, ${performance.realism} realism, static camera, host stands and speaks in each photo scene. Welcome at the welcome photo, then ${rooms.map((r) => r.name || "room").join(", ") || "no rooms"}. 9:16, 720p, captions on.`;
   }, [host, wardrobe, logoPlacement, whiteLabel, performance, rooms]);
 
   async function submit() {
@@ -327,15 +391,45 @@ export function TourForm(props: {
             <h3 className="font-semibold">Your host</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {HOSTS.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => setHost((s) => ({ ...s, avatarKind: "preset", avatarId: h.id }))}
-                  className={`rounded-lg border p-3 text-left ${host.avatarKind === "preset" && host.avatarId === h.id ? "border-primary bg-primary/5" : "border-border"}`}
-                >
-                  <span className="block font-medium">{h.name}</span>
-                  <span className="block text-xs text-muted-foreground">{h.blurb}</span>
-                </button>
+                <div key={h.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHost((s) => {
+                        const matched = matchedVoiceForHost(h.id);
+                        return {
+                          ...s,
+                          avatarKind: "preset",
+                          avatarId: h.id,
+                          // Picking a host picks their matched voice too
+                          // (unless the member is using their own voice).
+                          ...(s.voiceKind === "preset" && matched
+                            ? { voiceKind: "preset", voiceId: matched.id }
+                            : {}),
+                        };
+                      })
+                    }
+                    onMouseEnter={() => {
+                      if (samplesAvailable[h.id] && window.matchMedia("(hover: hover)").matches) {
+                        hoverSample(h.id);
+                      }
+                    }}
+                    className={`w-full rounded-lg border p-3 text-left ${host.avatarKind === "preset" && host.avatarId === h.id ? "border-primary bg-primary/5" : "border-border"} ${samplesAvailable[h.id] ? "pr-14" : ""}`}
+                  >
+                    <span className="block font-medium">{h.name}</span>
+                    <span className="block text-xs text-muted-foreground">{h.blurb}</span>
+                  </button>
+                  {samplesAvailable[h.id] ? (
+                    <button
+                      type="button"
+                      aria-label={playingSample === h.id ? `Stop ${h.name}'s sample` : `Hear ${h.name}`}
+                      onClick={() => playSample(h.id)}
+                      className="absolute right-2 top-2 rounded-full border border-border bg-background px-2 py-1 text-xs font-medium"
+                    >
+                      {playingSample === h.id ? "■ Stop" : "▶ Hear"}
+                    </button>
+                  ) : null}
+                </div>
               ))}
               <button
                 type="button"
@@ -355,8 +449,24 @@ export function TourForm(props: {
           </div>
           <div className="space-y-3">
             <h3 className="font-semibold">Voice</h3>
+            {selectedHost && matchedVoice ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setHost((s) => ({ ...s, voiceKind: "preset", voiceId: matchedVoice.id }))}
+                  className={`w-full rounded-lg border p-3 text-left ${voiceIsMatched ? "border-primary bg-primary/5" : "border-border"}`}
+                >
+                  <span className="font-medium">{matchedVoice.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {selectedHost.name}&apos;s own voice — matched to {selectedHost.name}, picked automatically.
+                    You can still choose any other voice below, or use your own.
+                  </span>
+                </button>
+                <p className="pt-1 text-sm font-medium">Other voices</p>
+              </div>
+            ) : null}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {VOICES.map((v) => (
+              {VOICES.filter((v) => !matchedVoice || v.id !== matchedVoice.id).map((v) => (
                 <button
                   key={v.id}
                   type="button"
@@ -364,6 +474,11 @@ export function TourForm(props: {
                   className={`rounded-lg border p-3 text-left ${host.voiceKind === "preset" && host.voiceId === v.id ? "border-primary bg-primary/5" : "border-border"}`}
                 >
                   <span className="font-medium">{v.name}</span>
+                  {v.hostId && v.hostId !== selectedHost?.id ? (
+                    <span className="block text-xs text-muted-foreground">
+                      {HOSTS.find((h) => h.id === v.hostId)?.name}&apos;s voice
+                    </span>
+                  ) : null}
                 </button>
               ))}
               <button
@@ -548,7 +663,7 @@ export function TourForm(props: {
             <div className="flex justify-between"><dt className="text-muted-foreground">Price</dt><dd className="font-medium">{listing.price ? `$${Number(listing.price).toLocaleString()}` : "—"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Videos</dt><dd className="font-medium">Welcome + {rooms.length} room{rooms.length === 1 ? "" : "s"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Host</dt><dd className="font-medium">{host.avatarKind === "preset" ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "") : "Your photo"}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}{voiceIsMatched && selectedHost ? ` (${selectedHost.name}'s own voice)` : ""}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Logo</dt><dd className="font-medium">{whiteLabel ? "Your branding (White Label)" : "PropertyPilot logo"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Voice AI</dt><dd className="font-medium">{voiceAi ? "Included (+$129)" : "Not included"}</dd></div>
             <div className="flex justify-between border-t pt-2"><dt className="font-medium">Tour total</dt><dd className="font-semibold">${totalDollars.toLocaleString()}</dd></div>

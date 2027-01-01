@@ -7,6 +7,7 @@ import {
   VOICES,
   packByTier,
   propertyCodeFromAddress,
+  voiceById,
 } from "@/lib/builder/config";
 import { builderDb, type BuilderSubmission } from "@/lib/builder/db";
 import { postOrderToGhl } from "@/lib/builder/ghl";
@@ -204,6 +205,20 @@ export async function POST(request: Request) {
         customAvatarName,
         customVoiceName,
         rightsConfirmed: Boolean(host.rightsConfirmed),
+        // When the chosen preset voice is the selected host's matched
+        // "own voice", record which host it belongs to.
+        voiceMatchedHostId:
+          host.voiceKind === "preset" &&
+          host.avatarKind === "preset" &&
+          voiceById(host.voiceId)?.hostId === host.avatarId
+            ? host.avatarId
+            : null,
+        voiceMatchedHostName:
+          host.voiceKind === "preset" &&
+          host.avatarKind === "preset" &&
+          voiceById(host.voiceId)?.hostId === host.avatarId
+            ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? null)
+            : null,
       },
       wardrobe: input.wardrobe ?? { presetId: "as-pictured", presetLabel: "As pictured on the host", top: "", bottom: "", notes: "" },
       logo,
