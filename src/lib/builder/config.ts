@@ -87,7 +87,7 @@ export const HOST_SAMPLE_LINE =
   "Hi, I'm <Name> — welcome to this beautiful home. Come on in, and let me show you around.";
 
 export function hostSampleSrc(hostId: string): string {
-  return `/builder/host-samples/${hostId}.mp3`;
+  return `https://kctnaksisybxpsikbonz.supabase.co/storage/v1/object/public/audio-pages/propertypilot-host-samples/${hostId}.mp3`;
 }
 
 export const HOSTS: PresetHost[] = [
