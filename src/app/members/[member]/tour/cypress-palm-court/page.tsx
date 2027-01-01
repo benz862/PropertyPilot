@@ -129,9 +129,9 @@ export default async function CypressPalmCourtTourPage({ params }: PageProps) {
             Book your private showing
           </h2>
           <p className="mx-auto mt-3 max-w-md leading-relaxed text-muted-foreground">
-            Call or text {found.agentName} at {found.phoneDisplay} to see this
-            home in person — or sign the guestbook and he&apos;ll follow up with
-            you.
+            Call or text {found.agentName} at {found.phoneDisplay}{" "}
+            to see this home in person — or sign the guestbook and
+            he&apos;ll follow up with you.
           </p>
           <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button size="lg" className="min-w-52" asChild>
