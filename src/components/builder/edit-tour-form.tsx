@@ -164,11 +164,11 @@ export function EditTourForm({ id, initial }: { id: number; initial: EditInitial
           <div className="space-y-2"><Label>Intro headline</Label>
             <Input className={inputClass} value={form.intro.headline} onChange={(e) => setForm((f) => ({ ...f, intro: { ...f.intro, headline: e.target.value } }))} /></div>
           <div className="space-y-2"><Label>Intro subline</Label>
-            <Input className={inputClass} value={form.intro.subline} onChange={(e) => setForm((f) => ({ ...f.intro, subline: e.target.value }))} /></div>
+            <Input className={inputClass} value={form.intro.subline} onChange={(e) => setForm((f) => ({ ...f, intro: { ...f.intro, subline: e.target.value } }))} /></div>
           <div className="space-y-2"><Label>Outro headline</Label>
-            <Input className={inputClass} value={form.outro.headline} onChange={(e) => setForm((f) => ({ ...f.outro, headline: e.target.value }))} /></div>
+            <Input className={inputClass} value={form.outro.headline} onChange={(e) => setForm((f) => ({ ...f, outro: { ...f.outro, headline: e.target.value } }))} /></div>
           <div className="space-y-2"><Label>Outro contact line</Label>
-            <Input className={inputClass} value={form.outro.contactLine} onChange={(e) => setForm((f) => ({ ...f.outro, contactLine: e.target.value }))} /></div>
+            <Input className={inputClass} value={form.outro.contactLine} onChange={(e) => setForm((f) => ({ ...f, outro: { ...f.outro, contactLine: e.target.value } }))} /></div>
         </div>
         <div className="space-y-2"><Label>Spoken CTA line</Label>
           <Input className={inputClass} value={form.cta.spokenLine} onChange={(e) => setForm((f) => ({ ...f, cta: { ...f.cta, spokenLine: e.target.value } }))} /></div>

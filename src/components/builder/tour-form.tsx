@@ -97,7 +97,7 @@ export function TourForm(props: {
   const totalDollars =
     TOUR_BASE_DOLLARS + (voiceAi ? VOICE_AI_PRICE_DOLLARS : 0) + (whiteLabel ? WHITE_LABEL_PRICE_DOLLARS : 0);
 
-  function setListing(key: string, value: string) {
+  function updateListing(key: string, value: string) {
     setListing((l) => ({ ...l, [key]: value }));
   }
   function setRoom(i: number, patch: Partial<RoomState>) {
@@ -228,49 +228,49 @@ export function TourForm(props: {
       {step === 0 ? (
         <Card><CardContent className="space-y-4 pt-6">
           <div className="space-y-2"><Label>Street address</Label>
-            <Input className={inputClass} value={listing.address} onChange={(e) => setListing("address", e.target.value)} placeholder="14108 Cypress Palm Court" /></div>
+            <Input className={inputClass} value={listing.address} onChange={(e) => updateListing("address", e.target.value)} placeholder="14108 Cypress Palm Court" /></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2"><Label>City</Label>
-              <Input className={inputClass} value={listing.city} onChange={(e) => setListing("city", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.city} onChange={(e) => updateListing("city", e.target.value)} /></div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>State</Label>
-                <Input className={inputClass} value={listing.state} onChange={(e) => setListing("state", e.target.value)} /></div>
+                <Input className={inputClass} value={listing.state} onChange={(e) => updateListing("state", e.target.value)} /></div>
               <div className="space-y-2"><Label>ZIP</Label>
-                <Input className={inputClass} value={listing.zip} onChange={(e) => setListing("zip", e.target.value)} /></div>
+                <Input className={inputClass} value={listing.zip} onChange={(e) => updateListing("zip", e.target.value)} /></div>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2"><Label>Price ($)</Label>
-              <Input className={inputClass} type="number" value={listing.price} onChange={(e) => setListing("price", e.target.value)} /></div>
+              <Input className={inputClass} type="number" value={listing.price} onChange={(e) => updateListing("price", e.target.value)} /></div>
             <div className="space-y-2"><Label>Property type</Label>
-              <Input className={inputClass} value={listing.propertyType} onChange={(e) => setListing("propertyType", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.propertyType} onChange={(e) => updateListing("propertyType", e.target.value)} /></div>
           </div>
           <div className="grid grid-cols-4 gap-3">
             <div className="space-y-2"><Label>Beds</Label>
-              <Input className={inputClass} type="number" value={listing.beds} onChange={(e) => setListing("beds", e.target.value)} /></div>
+              <Input className={inputClass} type="number" value={listing.beds} onChange={(e) => updateListing("beds", e.target.value)} /></div>
             <div className="space-y-2"><Label>Baths</Label>
-              <Input className={inputClass} type="number" step="0.5" value={listing.baths} onChange={(e) => setListing("baths", e.target.value)} /></div>
+              <Input className={inputClass} type="number" step="0.5" value={listing.baths} onChange={(e) => updateListing("baths", e.target.value)} /></div>
             <div className="space-y-2"><Label>Sq ft</Label>
-              <Input className={inputClass} type="number" value={listing.sqft} onChange={(e) => setListing("sqft", e.target.value)} /></div>
+              <Input className={inputClass} type="number" value={listing.sqft} onChange={(e) => updateListing("sqft", e.target.value)} /></div>
             <div className="space-y-2"><Label>Year built</Label>
-              <Input className={inputClass} type="number" value={listing.yearBuilt} onChange={(e) => setListing("yearBuilt", e.target.value)} /></div>
+              <Input className={inputClass} type="number" value={listing.yearBuilt} onChange={(e) => updateListing("yearBuilt", e.target.value)} /></div>
           </div>
           <div className="space-y-2"><Label>Headline</Label>
-            <Input className={inputClass} value={listing.headline} onChange={(e) => setListing("headline", e.target.value)} /></div>
+            <Input className={inputClass} value={listing.headline} onChange={(e) => updateListing("headline", e.target.value)} /></div>
           <div className="space-y-2"><Label>Description</Label>
-            <Textarea rows={5} value={listing.description} onChange={(e) => setListing("description", e.target.value)} /></div>
+            <Textarea rows={5} value={listing.description} onChange={(e) => updateListing("description", e.target.value)} /></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2"><Label>Lot size</Label>
-              <Input className={inputClass} value={listing.lotSize} onChange={(e) => setListing("lotSize", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.lotSize} onChange={(e) => updateListing("lotSize", e.target.value)} /></div>
             <div className="space-y-2"><Label>HOA fees</Label>
-              <Input className={inputClass} value={listing.hoaFees} onChange={(e) => setListing("hoaFees", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.hoaFees} onChange={(e) => updateListing("hoaFees", e.target.value)} /></div>
             <div className="space-y-2"><Label>Parking</Label>
-              <Input className={inputClass} value={listing.parking} onChange={(e) => setListing("parking", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.parking} onChange={(e) => updateListing("parking", e.target.value)} /></div>
             <div className="space-y-2"><Label>Pool</Label>
-              <Input className={inputClass} value={listing.pool} onChange={(e) => setListing("pool", e.target.value)} /></div>
+              <Input className={inputClass} value={listing.pool} onChange={(e) => updateListing("pool", e.target.value)} /></div>
           </div>
           <div className="space-y-2"><Label>Key features</Label>
-            <Textarea rows={3} value={listing.keyFeatures} onChange={(e) => setListing("keyFeatures", e.target.value)} /></div>
+            <Textarea rows={3} value={listing.keyFeatures} onChange={(e) => updateListing("keyFeatures", e.target.value)} /></div>
         </CardContent></Card>
       ) : null}
 
