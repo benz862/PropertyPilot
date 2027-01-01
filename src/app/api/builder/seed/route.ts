@@ -153,6 +153,18 @@ export async function POST(request: Request) {
       }
     }
 
+    // Every seeded account gets its default showing calendar
+    // (Mon–Sat 9–6, 30-minute slots, from the table defaults).
+    // No sample bookings are seeded.
+    for (const accountId of Object.values(created)) {
+      await db
+        .from("builder_calendars")
+        .upsert(
+          { account_id: accountId },
+          { onConflict: "account_id", ignoreDuplicates: true },
+        );
+    }
+
     if (body.submission?.followupSetting && submissionId) {
       const { error } = await db
         .from("builder_followup_settings")

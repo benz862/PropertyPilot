@@ -82,6 +82,15 @@ export async function registerAccount(input: {
     .single();
   if (error) throw new Error(error.message);
   const account = data as BuilderAccount;
+  // Every account gets its own showing calendar at creation time
+  // (defaults come from the table: Mon–Sat 9–6, 30-minute slots,
+  // America/New_York, notifications on). ensureCalendar() in
+  // calendar.ts also creates one on read for older accounts.
+  await builderDb()
+    .from("builder_calendars")
+    .insert({ account_id: account.id })
+    .select("id")
+    .maybeSingle();
   await logActivity(account.id, "account_created", "Account created");
   return account;
 }
@@ -600,6 +609,16 @@ export interface VoiceAiListing {
   agentBrokerage: string;
   subdomain: string;
   knowledgeSource: string;
+  /** The listing realtor's own showing calendar, so the voice side can
+      book against it later: read open slots at the slots endpoint and
+      create the booking at the bookings endpoint with source "carol". */
+  calendar: {
+    timezone: string;
+    slotMinutes: number;
+    notifyEnabled: boolean;
+    slotsEndpoint: string;
+    bookingEndpoint: string;
+  } | null;
 }
 
 export async function listVoiceAiListings(): Promise<VoiceAiListing[]> {
@@ -623,6 +642,16 @@ export async function listVoiceAiListings(): Promise<VoiceAiListing[]> {
       .select("personal_subdomain")
       .eq("id", row.account_id)
       .maybeSingle();
+    const { data: calendarRow } = await db
+      .from("builder_calendars")
+      .select("timezone, slot_minutes, notify_enabled")
+      .eq("account_id", row.account_id)
+      .maybeSingle();
+    const calendar = calendarRow as {
+      timezone: string;
+      slot_minutes: number;
+      notify_enabled: boolean;
+    } | null;
     out.push({
       submissionId: row.id,
       propertyCode: row.property_code ?? propertyCodeFromAddress(listing.address),
@@ -637,6 +666,15 @@ export async function listVoiceAiListings(): Promise<VoiceAiListing[]> {
       subdomain:
         (accountRow as { personal_subdomain: string } | null)?.personal_subdomain ?? "",
       knowledgeSource: voiceAi.knowledgeSource ?? "",
+      calendar: calendar
+        ? {
+            timezone: calendar.timezone,
+            slotMinutes: calendar.slot_minutes,
+            notifyEnabled: calendar.notify_enabled,
+            slotsEndpoint: `/api/builder/bookings/slots?submissionId=${row.id}`,
+            bookingEndpoint: "/api/builder/bookings",
+          }
+        : null,
     });
   }
   return out;

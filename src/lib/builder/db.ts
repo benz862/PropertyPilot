@@ -81,6 +81,50 @@ export interface BuilderFollowupSetting {
   updated_at: string;
 }
 
+export interface DayAvailability {
+  start: string; // "09:00"
+  end: string; // "18:00"
+}
+
+/** Weekly availability keyed by weekday: mon..sun (null = day off). */
+export type CalendarAvailability = Record<string, DayAvailability | null>;
+
+export interface BuilderCalendar {
+  id: number;
+  account_id: number;
+  timezone: string;
+  slot_minutes: number;
+  availability: CalendarAvailability;
+  notify_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BookingStatus = "booked" | "cancelled";
+
+export interface BuilderBooking {
+  id: number;
+  calendar_id: number;
+  submission_id: number;
+  account_id: number;
+  lead_id: number | null;
+  buyer_first_name: string;
+  buyer_last_name: string;
+  buyer_email: string;
+  buyer_phone: string;
+  starts_at: string;
+  ends_at: string;
+  status: BookingStatus;
+  source: string;
+  is_sample: boolean;
+  notify_realtor_status: string;
+  notify_realtor_detail: string;
+  notify_buyer_status: string;
+  notify_buyer_detail: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type FollowupJobStatus =
   | "not_configured"
   | "queued"

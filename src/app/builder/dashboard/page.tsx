@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TourCardActions } from "@/components/builder/tour-card-actions";
 import { getCurrentAccount } from "@/lib/builder/auth";
 import { guestbookUrl, packByTier, tourPageUrl } from "@/lib/builder/config";
+import { countUpcomingShowings } from "@/lib/builder/calendar";
 import { followupCountsBySubmission } from "@/lib/builder/followups";
 import {
   type ListingInput,
@@ -37,6 +38,10 @@ export default async function BuilderDashboardPage() {
       listLeadsForAccount(account),
     ]);
     const followupCounts = await followupCountsBySubmission(submissions.map((s) => s.id));
+    const showings = await countUpcomingShowings(account.id).catch(() => ({
+      count: 0,
+      next: null,
+    }));
     const pack = packByTier(owner.pack_tier);
     const leadCountBySubmission = new Map<number, number>();
     for (const lead of leads) {
@@ -63,6 +68,30 @@ export default async function BuilderDashboardPage() {
             <span className="text-2xl" aria-hidden>→</span>
           </div>
         </Link>
+
+        {/* Showings strip, beside the leads strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm">
+          <span>
+            <span className="font-semibold">Showings:</span> {showings.count} upcoming
+            {showings.next
+              ? ` · next ${new Date(showings.next.starts_at).toLocaleString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}`
+              : ""}
+          </span>
+          <span className="flex gap-3">
+            <Link href="/builder/calendar" className="font-medium text-primary underline">
+              Your calendar
+            </Link>
+            <Link href="/builder/settings" className="font-medium text-primary underline">
+              Calendar settings
+            </Link>
+          </span>
+        </div>
 
         {/* Slim pack bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3">
