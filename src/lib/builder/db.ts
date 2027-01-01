@@ -1,0 +1,87 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import { env } from "@/lib/env";
+
+/**
+ * Untyped service-role client for the builder_* tables.
+ * The site's generated Database type does not include the builder tables,
+ * so this client is deliberately untyped; all access is server-side only.
+ */
+export function builderDb(): SupabaseClient {
+  const url = env.supabase.url;
+  const serviceRoleKey = env.supabase.serviceRoleKey;
+  if (!url || !serviceRoleKey) {
+    throw new Error(
+      "Tour Builder database is not configured: NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.",
+    );
+  }
+  return createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+export interface BuilderAccount {
+  id: number;
+  email: string;
+  name: string;
+  brokerage: string;
+  phone: string;
+  personal_subdomain: string;
+  kind: "agent" | "brokerage";
+  parent_id: number | null;
+  is_admin: boolean;
+  pack_tier: string | null;
+  pack_slots: number;
+  pack_price_dollars: number;
+  pack_active: boolean;
+  last_sign_in_at: string | null;
+  sign_in_count: number;
+  created_at: string;
+}
+
+export interface BuilderOrder {
+  id: number;
+  account_id: number;
+  tier: string;
+  label: string;
+  price_dollars: number;
+  billing: "one_time" | "monthly";
+  stripe_price_id: string;
+  status: "pending_payment" | "paid" | "cancelled";
+  access_token: string;
+  stripe_session_id: string | null;
+  checkout_url: string | null;
+  checkout_state: string;
+  created_at: string;
+  paid_at: string | null;
+}
+
+export interface BuilderSubmission {
+  id: number;
+  account_id: number;
+  manage_token: string;
+  status: "submitted" | "in_production" | "delivered";
+  listing_status: "active" | "sold";
+  packet: Record<string, unknown>;
+  revision: number;
+  ghl_status: string;
+  ghl_detail: string;
+  email_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BuilderLead {
+  id: number;
+  account_id: number | null;
+  submission_id: number | null;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  listing_tag: string;
+  source: string;
+  ghl_status: string;
+  ghl_detail: string;
+  created_at: string;
+}

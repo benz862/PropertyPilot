@@ -1,0 +1,573 @@
+import { env } from "@/lib/env";
+
+import { hashPassword, logActivity, newToken, verifyPassword } from "./auth";
+import {
+  ADMIN_EMAIL,
+  TOUR_BASE_DOLLARS,
+  VOICE_AI_INCLUDED_MINUTES,
+  VOICE_AI_PRICE_DOLLARS,
+  WHITE_LABEL_PRICE_DOLLARS,
+  listingAddressLine,
+  listingTag,
+  packByTier,
+} from "./config";
+import {
+  builderDb,
+  type BuilderAccount,
+  type BuilderLead,
+  type BuilderOrder,
+  type BuilderSubmission,
+} from "./db";
+import { postLeadToGhl, postOrderToGhl } from "./ghl";
+
+/* ------------------------------------------------------------------ */
+/* Accounts                                                            */
+/* ------------------------------------------------------------------ */
+
+export async function findAccountByEmail(email: string): Promise<BuilderAccount | null> {
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("*")
+    .eq("email", email.toLowerCase())
+    .maybeSingle();
+  return (data as BuilderAccount | null) ?? null;
+}
+
+export async function findAccountBySubdomain(
+  subdomain: string,
+): Promise<BuilderAccount | null> {
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("*")
+    .eq("personal_subdomain", subdomain.toLowerCase())
+    .is("parent_id", null)
+    .maybeSingle();
+  return (data as BuilderAccount | null) ?? null;
+}
+
+export async function registerAccount(input: {
+  email: string;
+  password: string;
+  name: string;
+  brokerage: string;
+  phone: string;
+  personalSubdomain: string;
+  kind: "agent" | "brokerage";
+}): Promise<BuilderAccount> {
+  const email = input.email.trim().toLowerCase();
+  const subdomain = input.personalSubdomain.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+  if (input.password.length < 8) throw new Error("Password must be at least 8 characters.");
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain)) {
+    throw new Error("Your tour address can only use lowercase letters, numbers and hyphens.");
+  }
+  if (await findAccountByEmail(email)) throw new Error("An account with that email already exists.");
+  if (await findAccountBySubdomain(subdomain)) {
+    throw new Error("That tour address is taken — try another.");
+  }
+  const { data, error } = await builderDb()
+    .from("builder_accounts")
+    .insert({
+      email,
+      password_hash: hashPassword(input.password),
+      name: input.name.trim(),
+      brokerage: input.brokerage.trim(),
+      phone: input.phone.trim(),
+      personal_subdomain: subdomain,
+      kind: input.kind,
+      is_admin: email === ADMIN_EMAIL,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  const account = data as BuilderAccount;
+  await logActivity(account.id, "account_created", "Account created");
+  return account;
+}
+
+export async function loginAccount(
+  email: string,
+  password: string,
+): Promise<BuilderAccount> {
+  const db = builderDb();
+  const { data } = await db
+    .from("builder_accounts")
+    .select("*")
+    .eq("email", email.trim().toLowerCase())
+    .maybeSingle();
+  const row = data as (BuilderAccount & { password_hash: string }) | null;
+  if (!row || !verifyPassword(password, row.password_hash)) {
+    throw new Error("Invalid email or password.");
+  }
+  await db
+    .from("builder_accounts")
+    .update({
+      last_sign_in_at: new Date().toISOString(),
+      sign_in_count: row.sign_in_count + 1,
+    })
+    .eq("id", row.id);
+  await logActivity(row.id, "signed_in", "Signed in");
+  return row;
+}
+
+/** The account whose pack funds this account (a seat uses its brokerage's pack). */
+export async function packOwner(account: BuilderAccount): Promise<BuilderAccount> {
+  if (account.parent_id) {
+    const { data } = await builderDb()
+      .from("builder_accounts")
+      .select("*")
+      .eq("id", account.parent_id)
+      .maybeSingle();
+    if (data) return data as BuilderAccount;
+  }
+  return account;
+}
+
+/** Account ids whose submissions count against this pack owner's slots. */
+export async function packFamilyIds(owner: BuilderAccount): Promise<number[]> {
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("id")
+    .eq("parent_id", owner.id);
+  const seatIds = ((data ?? []) as { id: number }[]).map((r) => r.id);
+  return [owner.id, ...seatIds];
+}
+
+export async function slotUsage(owner: BuilderAccount): Promise<{
+  used: number;
+  active: number;
+  sold: number;
+  remaining: number;
+}> {
+  const ids = await packFamilyIds(owner);
+  const { data } = await builderDb()
+    .from("builder_submissions")
+    .select("listing_status")
+    .in("account_id", ids);
+  const rows = (data ?? []) as { listing_status: string }[];
+  const active = rows.filter((r) => r.listing_status === "active").length;
+  const sold = rows.filter((r) => r.listing_status === "sold").length;
+  return {
+    used: active,
+    active,
+    sold,
+    remaining: Math.max(0, owner.pack_slots - active),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Orders                                                              */
+/* ------------------------------------------------------------------ */
+
+interface StripeSessionResult {
+  id: string;
+  url: string;
+}
+
+/** Create a Stripe Checkout session over the REST API when a secret key is configured. */
+async function createStripeCheckoutSession(input: {
+  order: BuilderOrder;
+  account: BuilderAccount;
+}): Promise<StripeSessionResult | null> {
+  const secret = env.stripe.secretKey;
+  if (!secret) return null;
+  const pack = packByTier(input.order.tier);
+  if (!pack) return null;
+  const base = env.appUrl.replace(/\/$/, "");
+  const params = new URLSearchParams();
+  params.set("mode", pack.billing === "one_time" ? "payment" : "subscription");
+  params.set("line_items[0][price]", pack.stripePriceId);
+  params.set("line_items[0][quantity]", "1");
+  params.set("success_url", `${base}/builder/orders?checkout=success&order=${input.order.id}`);
+  params.set("cancel_url", `${base}/builder/orders?checkout=cancelled&order=${input.order.id}`);
+  params.set("client_reference_id", input.order.access_token);
+  params.set("customer_email", input.account.email);
+  params.set("metadata[builder_order_id]", String(input.order.id));
+  const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { id?: string; url?: string };
+  if (!json.id || !json.url) return null;
+  return { id: json.id, url: json.url };
+}
+
+export async function createOrder(
+  account: BuilderAccount,
+  tier: string,
+): Promise<BuilderOrder> {
+  const pack = packByTier(tier);
+  if (!pack) throw new Error("Choose a pack first.");
+  const db = builderDb();
+  const { data, error } = await db
+    .from("builder_orders")
+    .insert({
+      account_id: account.id,
+      tier: pack.tier,
+      label: pack.label,
+      price_dollars: pack.priceDollars,
+      billing: pack.billing,
+      stripe_price_id: pack.stripePriceId,
+      access_token: newToken(),
+      checkout_state: env.stripe.secretKey ? "pending" : "not_configured",
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  let order = data as BuilderOrder;
+  // Best-effort live checkout link; the order stands either way and the
+  // checkout state is shown honestly on the member's orders page.
+  try {
+    const session = await createStripeCheckoutSession({ order, account });
+    if (session) {
+      const { data: updated } = await db
+        .from("builder_orders")
+        .update({
+          stripe_session_id: session.id,
+          checkout_url: session.url,
+          checkout_state: "link_ready",
+        })
+        .eq("id", order.id)
+        .select("*")
+        .single();
+      if (updated) order = updated as BuilderOrder;
+    }
+  } catch {
+    // Checkout link creation failed; order remains pending_payment.
+  }
+  await logActivity(account.id, "order_created", `${pack.label} — order #${order.id}`);
+  return order;
+}
+
+/** Shared activation path for admin mark-paid and verified Stripe payments. */
+export async function activateOrder(order: BuilderOrder): Promise<BuilderOrder> {
+  const db = builderDb();
+  const pack = packByTier(order.tier);
+  if (!pack) throw new Error("That order's pack is unknown.");
+  const { data, error } = await db
+    .from("builder_orders")
+    .update({ status: "paid", paid_at: new Date().toISOString() })
+    .eq("id", order.id)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  await db
+    .from("builder_accounts")
+    .update({
+      pack_tier: pack.tier,
+      pack_slots: pack.slots,
+      pack_price_dollars: pack.priceDollars,
+      pack_active: true,
+    })
+    .eq("id", order.account_id);
+  await logActivity(
+    order.account_id,
+    "pack_activated",
+    `${pack.label} — ${pack.slots} / month pack activated — ${pack.slots} slots live (order #${order.id}, $${order.price_dollars} via Stripe)`,
+  );
+  return data as BuilderOrder;
+}
+
+/**
+ * Payment verification keyed by the order's unguessable access token.
+ * There is deliberately NO Stripe webhook: this checks the order's Checkout
+ * session with Stripe directly, and fails honestly when it cannot.
+ */
+export async function verifyOrderPayment(
+  orderId: number,
+  accessToken: string,
+): Promise<{ order: BuilderOrder; verified: boolean; detail: string }> {
+  const db = builderDb();
+  const { data } = await db
+    .from("builder_orders")
+    .select("*")
+    .eq("id", orderId)
+    .maybeSingle();
+  const order = data as BuilderOrder | null;
+  if (!order || order.access_token !== accessToken) {
+    throw new Error("That payment link doesn't match this order.");
+  }
+  if (order.status === "paid") {
+    return { order, verified: true, detail: "This order is already paid and active." };
+  }
+  const secret = env.stripe.secretKey;
+  if (!secret || !order.stripe_session_id) {
+    return {
+      order,
+      verified: false,
+      detail:
+        "Automatic payment verification isn't available for this order yet. PropertyPilot confirms payments manually — your pack activates as soon as the payment is confirmed.",
+    };
+  }
+  const res = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${order.stripe_session_id}`,
+    { headers: { Authorization: `Bearer ${secret}` } },
+  );
+  if (!res.ok) {
+    return { order, verified: false, detail: "Stripe couldn't be reached to verify that payment. Try again shortly." };
+  }
+  const session = (await res.json()) as { payment_status?: string };
+  if (session.payment_status === "paid") {
+    const activated = await activateOrder(order);
+    return { order: activated, verified: true, detail: "Payment confirmed with Stripe — your pack is live." };
+  }
+  return { order, verified: false, detail: "Stripe doesn't show that payment as completed yet." };
+}
+
+/* ------------------------------------------------------------------ */
+/* Submissions                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface ListingInput {
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  price: number | null;
+  beds: number | null;
+  baths: number | null;
+  sqft: number | null;
+  propertyType: string;
+  yearBuilt: number | null;
+  headline: string;
+  description: string;
+  lotSize?: string;
+  hoaFees?: string;
+  parking?: string;
+  pool?: string;
+  keyFeatures?: string;
+}
+
+export function computePricing(input: { voiceAi: boolean; whiteLabel: boolean }) {
+  const voiceAiDollars = input.voiceAi ? VOICE_AI_PRICE_DOLLARS : 0;
+  const whiteLabelDollars = input.whiteLabel ? WHITE_LABEL_PRICE_DOLLARS : 0;
+  return {
+    baseDollars: TOUR_BASE_DOLLARS,
+    whiteLabelDollars,
+    voiceAiDollars,
+    topUpDollars: 0,
+    doneForYouDollars: 0,
+    totalDollars: TOUR_BASE_DOLLARS + voiceAiDollars + whiteLabelDollars,
+    hostingMonths: 12,
+    includedRerollsPerRoom: 2,
+    extraRerollDollars: 0,
+  };
+}
+
+/** The GoHighLevel orders payload — same shape the Space sends. */
+export function buildOrderPayload(input: {
+  submissionId: number;
+  account: BuilderAccount;
+  packet: Record<string, unknown>;
+  revision?: number;
+}): Record<string, unknown> {
+  const packet = input.packet;
+  const listing = packet.listing as ListingInput;
+  const agent = packet.agent as { name: string; email: string; phone: string; brokerage: string };
+  const pricing = packet.pricing as { totalDollars: number };
+  const pack = packet.pack as { label: string };
+  const nameParts = (agent.name || "").trim().split(/\s+/);
+  const payload: Record<string, unknown> = {
+    event: "order_submitted",
+    submission_id: input.submissionId,
+    agent_first_name: nameParts[0] ?? "",
+    agent_last_name: nameParts.slice(1).join(" "),
+    agent_email: agent.email,
+    agent_phone: agent.phone,
+    brokerage: agent.brokerage,
+    tags: ["propertypilot-order", listingTag(listing)],
+    listing_address: listingAddressLine(listing),
+    pack_label: pack.label,
+    total_dollars: pricing.totalDollars,
+    personal_subdomain: input.account.personal_subdomain,
+  };
+  if (input.revision && input.revision > 0) {
+    payload.is_revision = true;
+    payload.revision = input.revision;
+  }
+  return payload;
+}
+
+export async function getSubmission(id: number): Promise<BuilderSubmission | null> {
+  const { data } = await builderDb()
+    .from("builder_submissions")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  return (data as BuilderSubmission | null) ?? null;
+}
+
+/** Can this account see/manage this submission (own tours + brokerage seats)? */
+export async function accountOwnsSubmission(
+  account: BuilderAccount,
+  submission: BuilderSubmission,
+): Promise<boolean> {
+  if (submission.account_id === account.id) return true;
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("id")
+    .eq("id", submission.account_id)
+    .eq("parent_id", account.id)
+    .maybeSingle();
+  return Boolean(data);
+}
+
+export async function listMySubmissions(
+  account: BuilderAccount,
+): Promise<BuilderSubmission[]> {
+  const owner = await packOwner(account);
+  const ids = account.kind === "brokerage" || account.parent_id === null
+    ? await packFamilyIds(owner)
+    : [account.id];
+  const { data } = await builderDb()
+    .from("builder_submissions")
+    .select("*")
+    .in("account_id", ids)
+    .order("created_at", { ascending: false });
+  return (data ?? []) as BuilderSubmission[];
+}
+
+export async function listMyOrders(account: BuilderAccount): Promise<BuilderOrder[]> {
+  const { data } = await builderDb()
+    .from("builder_orders")
+    .select("*")
+    .eq("account_id", account.id)
+    .order("created_at", { ascending: false });
+  return (data ?? []) as BuilderOrder[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Leads                                                               */
+/* ------------------------------------------------------------------ */
+
+export async function listLeadsForAccount(
+  account: BuilderAccount,
+): Promise<BuilderLead[]> {
+  const owner = await packOwner(account);
+  const ids = await packFamilyIds(owner);
+  const { data } = await builderDb()
+    .from("builder_leads")
+    .select("*")
+    .in("account_id", ids)
+    .order("created_at", { ascending: false });
+  return (data ?? []) as BuilderLead[];
+}
+
+export async function captureLead(input: {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  source: string;
+  submissionId?: number | null;
+  subdomain?: string | null;
+}): Promise<BuilderLead> {
+  const db = builderDb();
+  let submission: BuilderSubmission | null = null;
+  let account: BuilderAccount | null = null;
+  if (input.submissionId) {
+    submission = await getSubmission(input.submissionId);
+    if (submission) {
+      const { data } = await db
+        .from("builder_accounts")
+        .select("*")
+        .eq("id", submission.account_id)
+        .maybeSingle();
+      account = (data as BuilderAccount | null) ?? null;
+    }
+  } else if (input.subdomain) {
+    const { data } = await db
+      .from("builder_accounts")
+      .select("*")
+      .eq("personal_subdomain", input.subdomain.toLowerCase())
+      .is("parent_id", null)
+      .maybeSingle();
+    account = (data as BuilderAccount | null) ?? null;
+  }
+  const listing = submission
+    ? (submission.packet.listing as ListingInput)
+    : null;
+  const tag = listing ? listingTag(listing) : "";
+  // The lead is saved FIRST — a failed webhook never loses a lead.
+  const { data, error } = await db
+    .from("builder_leads")
+    .insert({
+      account_id: account?.id ?? null,
+      submission_id: submission?.id ?? null,
+      first_name: input.firstName.trim(),
+      last_name: input.lastName.trim(),
+      email: input.email.trim(),
+      phone: input.phone.trim(),
+      listing_tag: tag,
+      source: input.source || "cta",
+      ghl_status: "pending",
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  const lead = data as BuilderLead;
+  const result = await postLeadToGhl({
+    event: "buyer_lead",
+    lead_id: lead.id,
+    first_name: lead.first_name,
+    last_name: lead.last_name,
+    email: lead.email,
+    phone: lead.phone,
+    listing_tag: tag,
+    listing_address: listing ? listingAddressLine(listing) : "",
+    agent_email: account?.email ?? "",
+    agent_phone: account?.phone ?? "",
+    tags: ["propertypilot-lead", ...(tag ? [tag] : [])],
+    source: lead.source,
+  });
+  await db
+    .from("builder_leads")
+    .update({ ghl_status: result.status, ghl_detail: result.detail })
+    .eq("id", lead.id);
+  return { ...lead, ghl_status: result.status, ghl_detail: result.detail };
+}
+
+/* ------------------------------------------------------------------ */
+/* Email (Resend REST, best-effort — status is recorded on the packet) */
+/* ------------------------------------------------------------------ */
+
+export async function sendSubmissionEmails(input: {
+  submission: BuilderSubmission;
+  account: BuilderAccount;
+}): Promise<string> {
+  const key = env.resend.apiKey;
+  const from = env.resend.fromEmail;
+  const listing = input.submission.packet.listing as ListingInput;
+  if (!key || !from) return "not_configured";
+  const subject = `Your PropertyPilot tour is in — ${listing.address} (submission #${input.submission.id})`;
+  const text = `Hi ${input.account.name},\n\nYour tour for ${listingAddressLine(listing)} is in and queued for production.\nSubmission #${input.submission.id} · ${listing.address}\n\n— PropertyPilot`;
+  try {
+    const sends = await Promise.all([
+      fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from, to: input.account.email, subject, text }),
+      }),
+      fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from,
+          to: ADMIN_EMAIL,
+          subject: `[PropertyPilot] New submission #${input.submission.id} — ${listing.address} (${input.account.name})`,
+          text,
+        }),
+      }),
+    ]);
+    return sends.every((s) => s.ok) ? "sent" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+export { VOICE_AI_INCLUDED_MINUTES };

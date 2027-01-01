@@ -1,0 +1,159 @@
+import { NextResponse } from "next/server";
+
+import { hashPassword, newToken } from "@/lib/builder/auth";
+import { packByTier } from "@/lib/builder/config";
+import { builderDb } from "@/lib/builder/db";
+
+/**
+ * One-time data migration from the Muse Space "propertypilot-tour-builder".
+ *
+ * Guarded by the BUILDER_SEED_SECRET env var (sent as the x-seed-secret
+ * header). Passwords arrive in the request body only — they are never stored
+ * in code. Idempotent: accounts are matched by email, the migrated order by
+ * account + tier, and the migrated submission by account + address.
+ * The migrated submission is recorded with its original GHL status; the seed
+ * deliberately does NOT re-POST anything to GoHighLevel.
+ */
+interface SeedAccount {
+  email: string;
+  password: string;
+  name: string;
+  brokerage: string;
+  phone: string;
+  subdomain: string;
+  kind: "agent" | "brokerage";
+  isAdmin?: boolean;
+  packTier?: string | null;
+  packPaid?: boolean;
+  /** Create the order as pending_payment without activating the pack. */
+  packPendingOrder?: boolean;
+}
+
+interface SeedBody {
+  accounts: SeedAccount[];
+  submission?: {
+    accountEmail: string;
+    packet: Record<string, unknown>;
+    revision: number;
+    ghlStatus: string;
+    ghlDetail: string;
+    emailStatus: string;
+    status: string;
+    listingStatus: string;
+  } | null;
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.BUILDER_SEED_SECRET;
+  if (!secret) {
+    return NextResponse.json({ ok: false, error: "Seed is not configured." }, { status: 404 });
+  }
+  if (request.headers.get("x-seed-secret") !== secret) {
+    return NextResponse.json({ ok: false, error: "Forbidden." }, { status: 403 });
+  }
+  try {
+    const body = (await request.json()) as SeedBody;
+    const db = builderDb();
+    const created: Record<string, number> = {};
+
+    for (const seed of body.accounts ?? []) {
+      const email = seed.email.toLowerCase();
+      const { data: existing } = await db
+        .from("builder_accounts")
+        .select("id")
+        .eq("email", email)
+        .maybeSingle();
+      let accountId = (existing as { id: number } | null)?.id ?? null;
+      const pack = packByTier(seed.packTier);
+      if (!accountId) {
+        const { data, error } = await db
+          .from("builder_accounts")
+          .insert({
+            email,
+            password_hash: hashPassword(seed.password),
+            name: seed.name,
+            brokerage: seed.brokerage,
+            phone: seed.phone,
+            personal_subdomain: seed.subdomain,
+            kind: seed.kind,
+            is_admin: Boolean(seed.isAdmin),
+            pack_tier: pack && seed.packPaid ? pack.tier : null,
+            pack_slots: pack && seed.packPaid ? pack.slots : 0,
+            pack_price_dollars: pack && seed.packPaid ? pack.priceDollars : 0,
+            pack_active: Boolean(pack && seed.packPaid),
+          })
+          .select("id")
+          .single();
+        if (error) throw new Error(`Seed account ${email}: ${error.message}`);
+        accountId = (data as { id: number }).id;
+      }
+      created[email] = accountId;
+
+      if (pack && (seed.packPaid || seed.packPendingOrder)) {
+        const { data: existingOrder } = await db
+          .from("builder_orders")
+          .select("id")
+          .eq("account_id", accountId)
+          .eq("tier", pack.tier)
+          .maybeSingle();
+        if (!existingOrder) {
+          const { error } = await db.from("builder_orders").insert({
+            account_id: accountId,
+            tier: pack.tier,
+            label: pack.label,
+            price_dollars: pack.priceDollars,
+            billing: pack.billing,
+            stripe_price_id: pack.stripePriceId,
+            status: seed.packPaid ? "paid" : "pending_payment",
+            access_token: newToken(),
+            checkout_state: "migrated",
+            paid_at: seed.packPaid ? new Date().toISOString() : null,
+          });
+          if (error) throw new Error(`Seed order ${email}: ${error.message}`);
+        }
+      }
+    }
+
+    let submissionId: number | null = null;
+    if (body.submission) {
+      const accountId = created[body.submission.accountEmail.toLowerCase()];
+      if (!accountId) throw new Error("Seed submission's account was not seeded.");
+      const listing = body.submission.packet.listing as { address?: string };
+      const { data: existingSub } = await db
+        .from("builder_submissions")
+        .select("id, packet")
+        .eq("account_id", accountId);
+      const already = ((existingSub ?? []) as { id: number; packet: Record<string, unknown> }[]).find(
+        (s) => (s.packet.listing as { address?: string })?.address === listing.address,
+      );
+      if (already) {
+        submissionId = already.id;
+      } else {
+        const { data, error } = await db
+          .from("builder_submissions")
+          .insert({
+            account_id: accountId,
+            manage_token: newToken(),
+            status: body.submission.status,
+            listing_status: body.submission.listingStatus,
+            packet: body.submission.packet,
+            revision: body.submission.revision,
+            ghl_status: body.submission.ghlStatus,
+            ghl_detail: body.submission.ghlDetail,
+            email_status: body.submission.emailStatus,
+          })
+          .select("id")
+          .single();
+        if (error) throw new Error(`Seed submission: ${error.message}`);
+        submissionId = (data as { id: number }).id;
+      }
+    }
+
+    return NextResponse.json({ ok: true, accounts: created, submissionId });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Seed failed." },
+      { status: 400 },
+    );
+  }
+}
