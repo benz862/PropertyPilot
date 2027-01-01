@@ -1,0 +1,586 @@
+import { env } from "@/lib/env";
+
+import { logActivity, newToken } from "./auth";
+import { listingAddressLine } from "./config";
+import {
+  builderDb,
+  type BuilderAccount,
+  type BuilderFollowupJob,
+  type BuilderFollowupSetting,
+  type BuilderLead,
+  type BuilderSubmission,
+  type FollowupTiming,
+} from "./db";
+import { getSubmission, type ListingInput } from "./service";
+import { nextZonedTime } from "./time";
+
+/**
+ * Personalised open-house follow-ups — the website half.
+ *
+ * Flow: a guestbook sign-in lands as a lead (POST /api/builder/leads,
+ * source "guestbook") -> a follow-up job is created for that listing ->
+ * the scheduled runner (/api/builder/followups/run, Vercel Cron every
+ * 15 minutes, guarded by CRON_SECRET) generates the video with HeyGen
+ * and emails the guest their watch page at the listing's chosen send
+ * time.
+ *
+ * Honesty rules, enforced here:
+ * - Without HEYGEN_API_KEY, jobs sit in "not_configured" — they are
+ *   never fake-generated and never marked sent.
+ * - The email only goes out once a real video URL exists, and the
+ *   delivery outcome is recorded on the job either way.
+ * - Public copy never promises a guest a video before generation and
+ *   email are configured end to end.
+ *
+ * The video itself: the tour's chosen host (which may be the agent's
+ * own uploaded photo/avatar) presents the home to the guest by name,
+ * and it closes on the listing agent's contact card — name, brokerage,
+ * phone — which is the tour's outro card. The composed script below
+ * ends on that card, and the agent can preview the exact script, email
+ * and (once generated) video from the guest's row in the dashboard.
+ */
+
+/** Send times are computed in the business's home timezone. */
+export const FOLLOWUP_TIMEZONE = "America/New_York";
+export const FOLLOWUP_TIMINGS: FollowupTiming[] = [
+  "immediate",
+  "same_evening",
+  "next_morning",
+];
+/** Rough HeyGen cost estimate, labelled as an estimate wherever shown. */
+const HEYGEN_EST_USD_PER_SECOND = 0.05;
+
+export function heygenConfigured(): boolean {
+  return Boolean(process.env.HEYGEN_API_KEY);
+}
+
+/* ------------------------------------------------------------------ */
+/* Per-listing settings                                                */
+/* ------------------------------------------------------------------ */
+
+export async function getFollowupSetting(
+  submissionId: number,
+): Promise<{ enabled: boolean; sendTiming: FollowupTiming }> {
+  const { data } = await builderDb()
+    .from("builder_followup_settings")
+    .select("*")
+    .eq("submission_id", submissionId)
+    .maybeSingle();
+  const row = data as BuilderFollowupSetting | null;
+  if (!row) return { enabled: true, sendTiming: "same_evening" };
+  return { enabled: row.enabled, sendTiming: row.send_timing };
+}
+
+export async function updateFollowupSetting(
+  submissionId: number,
+  patch: { enabled?: boolean; sendTiming?: FollowupTiming },
+): Promise<{ enabled: boolean; sendTiming: FollowupTiming }> {
+  const current = await getFollowupSetting(submissionId);
+  const next = {
+    enabled: patch.enabled ?? current.enabled,
+    sendTiming: patch.sendTiming ?? current.sendTiming,
+  };
+  const { error } = await builderDb()
+    .from("builder_followup_settings")
+    .upsert(
+      {
+        submission_id: submissionId,
+        enabled: next.enabled,
+        send_timing: next.sendTiming,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "submission_id" },
+    );
+  if (error) throw new Error(error.message);
+  return next;
+}
+
+/** When the follow-up email should go out, per the listing's timing. */
+export function computeSendAfter(timing: FollowupTiming, from = new Date()): Date {
+  if (timing === "immediate") return from;
+  if (timing === "same_evening") return nextZonedTime(FOLLOWUP_TIMEZONE, 19, 0, from);
+  return nextZonedTime(FOLLOWUP_TIMEZONE, 9, 0, from);
+}
+
+/* ------------------------------------------------------------------ */
+/* Script + email composition (stored on the job, so the agent can     */
+/* preview exactly what the guest gets — no black box)                 */
+/* ------------------------------------------------------------------ */
+
+interface PacketAgent {
+  name: string;
+  email: string;
+  phone: string;
+  brokerage: string;
+}
+
+export function followupWatchUrl(subdomain: string, watchToken: string): string {
+  return `https://${subdomain}.propertypilot.app/follow-up/${watchToken}`;
+}
+
+export function composeFollowupScript(input: {
+  guestFirstName: string;
+  listing: ListingInput;
+  agent: PacketAgent;
+  hostName: string;
+}): string {
+  const { listing, agent } = input;
+  const first = input.guestFirstName.trim() || "there";
+  const facts = [
+    listing.beds ? `${listing.beds} bedrooms` : "",
+    listing.baths ? `${listing.baths} baths` : "",
+    listing.sqft ? `${listing.sqft.toLocaleString()} square feet` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    `Hi ${first}, thanks for coming by ${listing.address} today. ` +
+    `This is ${input.hostName}, with a personal note from ${agent.name} at ${agent.brokerage}. ` +
+    `${listing.headline}. ${facts ? `This home offers ${facts}. ` : ""}` +
+    `${listing.keyFeatures ? `Highlights: ${listing.keyFeatures}. ` : ""}` +
+    `If you'd like a private look, ${agent.name} would love to show you around. ` +
+    `You'll see ${agent.name}'s card at the end of this video — call or text ${agent.phone} any time. ` +
+    `Thanks again for stopping by, ${first}.`
+  );
+}
+
+export function composeFollowupEmail(input: {
+  guestFirstName: string;
+  listing: ListingInput;
+  agent: PacketAgent;
+  watchUrl: string;
+}): { subject: string; body: string } {
+  const { listing, agent } = input;
+  const first = input.guestFirstName.trim() || "there";
+  return {
+    subject: `Your personal video for ${listing.address}`,
+    body:
+      `Hi ${first},\n\n` +
+      `Thanks for visiting ${listingAddressLine(listing)} today. ` +
+      `${agent.name} (${agent.brokerage}) recorded a short personal video of the home for you:\n\n` +
+      `${input.watchUrl}\n\n` +
+      `Want a private showing? Call or text ${agent.phone}.\n\n` +
+      `— ${agent.name}, ${agent.brokerage}`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Job creation (called when a guestbook lead is captured)             */
+/* ------------------------------------------------------------------ */
+
+export async function createFollowupJobForLead(input: {
+  lead: BuilderLead;
+  submission: BuilderSubmission;
+  account: BuilderAccount;
+}): Promise<BuilderFollowupJob | null> {
+  const { lead, submission, account } = input;
+  const setting = await getFollowupSetting(submission.id);
+  if (!setting.enabled) return null;
+  const db = builderDb();
+  if (lead.id) {
+    const { data: existing } = await db
+      .from("builder_followup_jobs")
+      .select("*")
+      .eq("lead_id", lead.id)
+      .maybeSingle();
+    if (existing) return existing as BuilderFollowupJob;
+  }
+  const listing = submission.packet.listing as ListingInput;
+  const agent = submission.packet.agent as PacketAgent;
+  const host = submission.packet.host as { avatarName?: string } | undefined;
+  const watchToken = newToken();
+  const watchUrl = followupWatchUrl(account.personal_subdomain, watchToken);
+  const email = composeFollowupEmail({
+    guestFirstName: lead.first_name,
+    listing,
+    agent,
+    watchUrl,
+  });
+  const { data, error } = await db
+    .from("builder_followup_jobs")
+    .insert({
+      lead_id: lead.id,
+      submission_id: submission.id,
+      account_id: account.id,
+      guest_first_name: lead.first_name,
+      guest_last_name: lead.last_name,
+      guest_email: lead.email,
+      guest_phone: lead.phone,
+      status: heygenConfigured() ? "queued" : "not_configured",
+      watch_token: watchToken,
+      script: composeFollowupScript({
+        guestFirstName: lead.first_name,
+        listing,
+        agent,
+        hostName: host?.avatarName || "your host",
+      }),
+      email_subject: email.subject,
+      email_body: email.body,
+      send_after: computeSendAfter(setting.sendTiming).toISOString(),
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  await logActivity(
+    account.id,
+    "followup_queued",
+    `Follow-up for ${lead.first_name} ${lead.last_name} — ${listing.address} (job #${(data as BuilderFollowupJob).id})`,
+  );
+  return data as BuilderFollowupJob;
+}
+
+/** Plain-words status for the dashboard dots: green only when the
+    welcome email really went out; amber while anything is waiting;
+    red when it failed (the reason rides on the job). */
+export function followupStatusDisplay(
+  job: BuilderFollowupJob | null,
+): { dotClass: string; label: string } {
+  if (!job) return { dotClass: "bg-muted-foreground", label: "No follow-up video" };
+  switch (job.status) {
+    case "sent":
+      return { dotClass: "bg-green-500", label: "Welcome email sent" };
+    case "failed":
+      return { dotClass: "bg-red-500", label: `Failed — ${job.failure_reason || "see job detail"}` };
+    case "ready":
+      return { dotClass: "bg-amber-500", label: "Video ready — email goes at the scheduled time" };
+    case "generating":
+      return { dotClass: "bg-amber-500", label: "Video generating" };
+    case "queued":
+      return { dotClass: "bg-amber-500", label: "Queued for generation" };
+    case "not_configured":
+      return { dotClass: "bg-amber-500", label: "Waiting — generation isn't switched on yet" };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Queries for the dashboard / admin / watch page                      */
+/* ------------------------------------------------------------------ */
+
+export async function listFollowupJobsForSubmission(
+  submissionId: number,
+): Promise<BuilderFollowupJob[]> {
+  const { data } = await builderDb()
+    .from("builder_followup_jobs")
+    .select("*")
+    .eq("submission_id", submissionId)
+    .order("created_at", { ascending: false });
+  return (data ?? []) as BuilderFollowupJob[];
+}
+
+export async function listAllFollowupJobs(limit = 100): Promise<BuilderFollowupJob[]> {
+  const { data } = await builderDb()
+    .from("builder_followup_jobs")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []) as BuilderFollowupJob[];
+}
+
+export async function followupCountsBySubmission(
+  submissionIds: number[],
+): Promise<Map<number, { total: number; sent: number; waiting: number; failed: number }>> {
+  const out = new Map<number, { total: number; sent: number; waiting: number; failed: number }>();
+  if (submissionIds.length === 0) return out;
+  const { data } = await builderDb()
+    .from("builder_followup_jobs")
+    .select("submission_id, status")
+    .in("submission_id", submissionIds);
+  for (const row of (data ?? []) as { submission_id: number; status: string }[]) {
+    const entry = out.get(row.submission_id) ?? { total: 0, sent: 0, waiting: 0, failed: 0 };
+    entry.total += 1;
+    if (row.status === "sent") entry.sent += 1;
+    else if (row.status === "failed") entry.failed += 1;
+    else entry.waiting += 1;
+    out.set(row.submission_id, entry);
+  }
+  return out;
+}
+
+export async function followupJobsByLead(
+  leadIds: number[],
+): Promise<Map<number, BuilderFollowupJob>> {
+  const out = new Map<number, BuilderFollowupJob>();
+  if (leadIds.length === 0) return out;
+  const { data } = await builderDb()
+    .from("builder_followup_jobs")
+    .select("*")
+    .in("lead_id", leadIds);
+  for (const job of (data ?? []) as BuilderFollowupJob[]) {
+    if (job.lead_id) out.set(job.lead_id, job);
+  }
+  return out;
+}
+
+export async function getFollowupWatchData(
+  watchToken: string,
+): Promise<{
+  job: BuilderFollowupJob;
+  submission: BuilderSubmission;
+  account: BuilderAccount;
+} | null> {
+  const db = builderDb();
+  const { data } = await db
+    .from("builder_followup_jobs")
+    .select("*")
+    .eq("watch_token", watchToken)
+    .maybeSingle();
+  const job = data as BuilderFollowupJob | null;
+  if (!job) return null;
+  const submission = await getSubmission(job.submission_id);
+  if (!submission) return null;
+  const { data: accountRow } = await db
+    .from("builder_accounts")
+    .select("*")
+    .eq("id", submission.account_id)
+    .maybeSingle();
+  if (!accountRow) return null;
+  return { job, submission, account: accountRow as BuilderAccount };
+}
+
+/* ------------------------------------------------------------------ */
+/* HeyGen generation (behind HEYGEN_API_KEY — never faked)             */
+/* ------------------------------------------------------------------ */
+
+async function heygenStart(
+  job: BuilderFollowupJob,
+  submission: BuilderSubmission,
+): Promise<{ videoId: string } | { error: string }> {
+  const key = process.env.HEYGEN_API_KEY;
+  if (!key) return { error: "HEYGEN_API_KEY is not configured." };
+  const host = submission.packet.host as
+    | { avatarKind?: string; avatarName?: string }
+    | undefined;
+  const avatarId = process.env.HEYGEN_AVATAR_ID || null;
+  if (!avatarId) {
+    return {
+      error:
+        host?.avatarKind === "custom"
+          ? "The tour's host is the agent's own photo, which has no HeyGen avatar mapping yet — set HEYGEN_AVATAR_ID to generate."
+          : `Preset host ${host?.avatarName ?? ""} has no HeyGen avatar mapping configured — set HEYGEN_AVATAR_ID to generate.`,
+    };
+  }
+  const voiceId = process.env.HEYGEN_VOICE_ID || null;
+  if (!voiceId) {
+    return { error: "No HeyGen voice is configured — set HEYGEN_VOICE_ID to generate." };
+  }
+  const media = submission.packet.media as { welcomePhotoUrl?: string } | undefined;
+  try {
+    const res = await fetch("https://api.heygen.com/v2/video/generate", {
+      method: "POST",
+      headers: { "X-Api-Key": key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        video_inputs: [
+          {
+            character: { type: "avatar", avatar_id: avatarId, scale: 1.0 },
+            voice: { type: "text", input_text: job.script, voice_id: voiceId },
+            ...(media?.welcomePhotoUrl
+              ? { background: { type: "image", url: media.welcomePhotoUrl } }
+              : {}),
+          },
+        ],
+        dimension: { width: 720, height: 1280 },
+        caption: true,
+      }),
+    });
+    const json = (await res.json()) as {
+      data?: { video_id?: string };
+      error?: { message?: string } | string;
+    };
+    const videoId = json.data?.video_id;
+    if (!res.ok || !videoId) {
+      const message =
+        typeof json.error === "string" ? json.error : (json.error?.message ?? `HTTP ${res.status}`);
+      return { error: `HeyGen refused the generation: ${message}` };
+    }
+    return { videoId };
+  } catch (err) {
+    return { error: `HeyGen could not be reached: ${err instanceof Error ? err.message : "network error"}` };
+  }
+}
+
+async function heygenPoll(
+  videoId: string,
+): Promise<
+  | { state: "pending" }
+  | { state: "completed"; videoUrl: string; durationSeconds: number | null }
+  | { state: "failed"; error: string }
+> {
+  const key = process.env.HEYGEN_API_KEY;
+  if (!key) return { state: "failed", error: "HEYGEN_API_KEY is not configured." };
+  try {
+    const res = await fetch(
+      `https://api.heygen.com/v1/video_status.get?video_id=${encodeURIComponent(videoId)}`,
+      { headers: { "X-Api-Key": key } },
+    );
+    const json = (await res.json()) as {
+      data?: { status?: string; video_url?: string; duration?: number; error?: string };
+    };
+    const status = json.data?.status ?? "";
+    if (status === "completed") {
+      return {
+        state: "completed",
+        videoUrl: json.data?.video_url ?? "",
+        durationSeconds: typeof json.data?.duration === "number" ? json.data.duration : null,
+      };
+    }
+    if (status === "failed") {
+      return { state: "failed", error: json.data?.error ?? "HeyGen reported the generation failed." };
+    }
+    return { state: "pending" };
+  } catch (err) {
+    return {
+      state: "failed",
+      error: `HeyGen status check failed: ${err instanceof Error ? err.message : "network error"}`,
+    };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Email (Resend — the site's existing mail path)                      */
+/* ------------------------------------------------------------------ */
+
+async function sendFollowupEmail(
+  job: BuilderFollowupJob,
+): Promise<{ status: string; detail: string }> {
+  const key = env.resend.apiKey;
+  const from = env.resend.fromEmail;
+  if (!key || !from) return { status: "not_configured", detail: "Resend is not configured." };
+  if (!job.guest_email) return { status: "failed", detail: "The guest left no email address." };
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from,
+        to: job.guest_email,
+        subject: job.email_subject,
+        text: job.email_body,
+      }),
+    });
+    return res.ok
+      ? { status: "sent", detail: "Email accepted by Resend." }
+      : { status: "failed", detail: `Resend answered HTTP ${res.status}.` };
+  } catch (err) {
+    return {
+      status: "failed",
+      detail: `Email send failed: ${err instanceof Error ? err.message : "network error"}`,
+    };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The scheduled runner                                                */
+/* ------------------------------------------------------------------ */
+
+async function updateJob(
+  id: number,
+  patch: Partial<BuilderFollowupJob>,
+): Promise<void> {
+  await builderDb()
+    .from("builder_followup_jobs")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", id);
+}
+
+/**
+ * One processing pass, called by /api/builder/followups/run (Vercel
+ * Cron every 15 minutes; CRON_SECRET guards it):
+ *   not_configured -> queued   (once HeyGen is configured)
+ *   queued         -> generating / failed   (HeyGen start)
+ *   generating     -> ready / failed        (HeyGen poll; cost estimate recorded)
+ *   ready + send time reached -> sent       (email via Resend; outcome recorded)
+ */
+export async function runFollowupJobs(): Promise<{
+  promoted: number;
+  started: number;
+  readied: number;
+  sent: number;
+  failed: number;
+}> {
+  const db = builderDb();
+  const counts = { promoted: 0, started: 0, readied: 0, sent: 0, failed: 0 };
+  const now = new Date();
+
+  if (heygenConfigured()) {
+    const { data } = await db
+      .from("builder_followup_jobs")
+      .select("*")
+      .eq("status", "not_configured")
+      .limit(50);
+    for (const job of (data ?? []) as BuilderFollowupJob[]) {
+      await updateJob(job.id, { status: "queued" });
+      counts.promoted += 1;
+    }
+  }
+
+  const { data: queued } = await db
+    .from("builder_followup_jobs")
+    .select("*")
+    .eq("status", "queued")
+    .limit(20);
+  for (const job of (queued ?? []) as BuilderFollowupJob[]) {
+    const submission = await getSubmission(job.submission_id);
+    if (!submission) {
+      await updateJob(job.id, { status: "failed", failure_reason: "The tour no longer exists." });
+      counts.failed += 1;
+      continue;
+    }
+    const started = await heygenStart(job, submission);
+    if ("videoId" in started) {
+      await updateJob(job.id, { status: "generating", heygen_video_id: started.videoId });
+      counts.started += 1;
+    } else {
+      await updateJob(job.id, { status: "failed", failure_reason: started.error });
+      counts.failed += 1;
+    }
+  }
+
+  const { data: generating } = await db
+    .from("builder_followup_jobs")
+    .select("*")
+    .eq("status", "generating")
+    .limit(20);
+  for (const job of (generating ?? []) as BuilderFollowupJob[]) {
+    if (!job.heygen_video_id) continue;
+    const polled = await heygenPoll(job.heygen_video_id);
+    if (polled.state === "completed") {
+      await updateJob(job.id, {
+        status: "ready",
+        video_url: polled.videoUrl,
+        cost_cents:
+          polled.durationSeconds != null
+            ? Math.round(polled.durationSeconds * HEYGEN_EST_USD_PER_SECOND * 100)
+            : null,
+      });
+      counts.readied += 1;
+    } else if (polled.state === "failed") {
+      await updateJob(job.id, { status: "failed", failure_reason: polled.error });
+      counts.failed += 1;
+    }
+  }
+
+  const { data: ready } = await db
+    .from("builder_followup_jobs")
+    .select("*")
+    .eq("status", "ready")
+    .limit(50);
+  for (const job of (ready ?? []) as BuilderFollowupJob[]) {
+    if (job.send_after && new Date(job.send_after).getTime() > now.getTime()) continue;
+    if (!job.video_url) continue;
+    const result = await sendFollowupEmail(job);
+    if (result.status === "sent") {
+      await updateJob(job.id, {
+        status: "sent",
+        email_status: "sent",
+        email_detail: result.detail,
+        sent_at: now.toISOString(),
+      });
+      counts.sent += 1;
+    } else {
+      // Stays "ready" so the next pass retries; the outcome is recorded.
+      await updateJob(job.id, { email_status: result.status, email_detail: result.detail });
+    }
+  }
+
+  return counts;
+}

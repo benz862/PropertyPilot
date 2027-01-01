@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TourCardActions } from "@/components/builder/tour-card-actions";
 import { getCurrentAccount } from "@/lib/builder/auth";
 import { guestbookUrl, packByTier, tourPageUrl } from "@/lib/builder/config";
+import { followupCountsBySubmission } from "@/lib/builder/followups";
 import {
   type ListingInput,
   listLeadsForAccount,
@@ -35,6 +36,7 @@ export default async function BuilderDashboardPage() {
       listMySubmissions(account),
       listLeadsForAccount(account),
     ]);
+    const followupCounts = await followupCountsBySubmission(submissions.map((s) => s.id));
     const pack = packByTier(owner.pack_tier);
     const leadCountBySubmission = new Map<number, number>();
     for (const lead of leads) {
@@ -140,6 +142,26 @@ export default async function BuilderDashboardPage() {
                         </p>
                       ) : null}
                     </div>
+                    {(() => {
+                      const fc = followupCounts.get(s.id);
+                      if (!fc && leadCount === 0) return null;
+                      return (
+                        <p className="text-sm text-muted-foreground">
+                          {fc && fc.total > 0 ? (
+                            <>
+                              Follow-ups: {fc.sent} sent · {fc.waiting} waiting
+                              {fc.failed > 0 ? ` · ${fc.failed} failed` : ""} ·{" "}
+                            </>
+                          ) : null}
+                          <Link
+                            href={`/builder/tours/${s.id}/followups`}
+                            className="font-medium text-primary underline"
+                          >
+                            Guest follow-ups
+                          </Link>
+                        </p>
+                      );
+                    })()}
                     <TourCardActions
                       tour={{
                         id: s.id,

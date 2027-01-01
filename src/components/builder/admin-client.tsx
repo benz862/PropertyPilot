@@ -12,6 +12,7 @@ interface AdminData {
   submissions: Record<string, unknown>[];
   leads: Record<string, unknown>[];
   activity: Record<string, unknown>[];
+  followupJobs?: Record<string, unknown>[];
 }
 
 function str(v: unknown): string {
@@ -181,6 +182,57 @@ export function AdminClient() {
             </div>
           ))}
           {data.leads.length === 0 ? <p className="text-sm text-muted-foreground">No leads yet.</p> : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            Follow-up videos ({(data.followupJobs ?? []).length}) · est. cost{" "}
+            {money(
+              (data.followupJobs ?? []).reduce(
+                (sum, j) => sum + (typeof j.cost_cents === "number" ? j.cost_cents / 100 : 0),
+                0,
+              ),
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Button
+            variant="outline"
+            className="h-10"
+            onClick={async () => {
+              setNote("");
+              const res = await fetch("/api/builder/followups/run", { method: "POST" });
+              const json = (await res.json()) as { ok: boolean; error?: string; detail?: string };
+              setNote(json.ok ? "Follow-up processing ran." : (json.detail ?? json.error ?? "Run failed."));
+              await load();
+            }}
+          >
+            Run follow-up processing now
+          </Button>
+          {(data.followupJobs ?? []).map((j) => {
+            const sub = data.submissions.find((x) => Number(x.id) === Number(j.submission_id));
+            const subPacket = (sub?.packet ?? {}) as Record<string, unknown>;
+            const subListing = (subPacket.listing ?? {}) as Record<string, unknown>;
+            return (
+              <div key={str(j.id)} className="rounded-lg border p-3 text-sm">
+                <span className="font-semibold">
+                  {str(j.guest_first_name)} {str(j.guest_last_name)}
+                </span>{" "}
+                <span className="text-muted-foreground">
+                  · {str(subListing.address) || `submission #${str(j.submission_id)}`} · {str(j.status)}
+                  {j.cost_cents != null ? ` · est. ${money(Number(j.cost_cents) / 100)}` : ""}
+                  {j.sent_at ? ` · sent ${str(j.sent_at).slice(0, 16).replace("T", " ")}` : ""}
+                  {j.failure_reason ? ` · ${str(j.failure_reason)}` : ""}
+                  {j.is_sample === true ? " · SAMPLE" : ""}
+                </span>
+              </div>
+            );
+          })}
+          {(data.followupJobs ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No follow-up jobs yet.</p>
+          ) : null}
         </CardContent>
       </Card>
 

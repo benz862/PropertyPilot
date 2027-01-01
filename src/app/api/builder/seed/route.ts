@@ -40,6 +40,7 @@ interface SeedBody {
     emailStatus: string;
     status: string;
     listingStatus: string;
+    followupSetting?: { enabled: boolean; sendTiming: string } | null;
   } | null;
 }
 
@@ -150,6 +151,21 @@ export async function POST(request: Request) {
         if (error) throw new Error(`Seed submission: ${error.message}`);
         submissionId = (data as { id: number }).id;
       }
+    }
+
+    if (body.submission?.followupSetting && submissionId) {
+      const { error } = await db
+        .from("builder_followup_settings")
+        .upsert(
+          {
+            submission_id: submissionId,
+            enabled: body.submission.followupSetting.enabled,
+            send_timing: body.submission.followupSetting.sendTiming,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "submission_id" },
+        );
+      if (error) throw new Error(`Seed follow-up setting: ${error.message}`);
     }
 
     return NextResponse.json({ ok: true, accounts: created, submissionId });

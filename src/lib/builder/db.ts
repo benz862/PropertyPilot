@@ -72,6 +72,50 @@ export interface BuilderSubmission {
   updated_at: string;
 }
 
+export type FollowupTiming = "immediate" | "same_evening" | "next_morning";
+
+export interface BuilderFollowupSetting {
+  submission_id: number;
+  enabled: boolean;
+  send_timing: FollowupTiming;
+  updated_at: string;
+}
+
+export type FollowupJobStatus =
+  | "not_configured"
+  | "queued"
+  | "generating"
+  | "ready"
+  | "sent"
+  | "failed";
+
+export interface BuilderFollowupJob {
+  id: number;
+  lead_id: number | null;
+  submission_id: number;
+  account_id: number | null;
+  guest_first_name: string;
+  guest_last_name: string;
+  guest_email: string;
+  guest_phone: string;
+  status: FollowupJobStatus;
+  watch_token: string;
+  heygen_video_id: string | null;
+  video_url: string | null;
+  script: string;
+  email_subject: string;
+  email_body: string;
+  cost_cents: number | null;
+  send_after: string | null;
+  email_status: string;
+  email_detail: string;
+  sent_at: string | null;
+  failure_reason: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BuilderLead {
   id: number;
   account_id: number | null;

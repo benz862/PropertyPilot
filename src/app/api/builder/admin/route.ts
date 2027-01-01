@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentAccount, isAdmin, logActivity } from "@/lib/builder/auth";
 import { builderDb, type BuilderAccount, type BuilderOrder, type BuilderSubmission } from "@/lib/builder/db";
+import { listAllFollowupJobs } from "@/lib/builder/followups";
 import { postOrderToGhl } from "@/lib/builder/ghl";
 import { activateOrder, buildOrderPayload, slotUsage } from "@/lib/builder/service";
 
@@ -55,6 +56,7 @@ export async function GET() {
     submissions: (submissionsRes.data ?? []) as BuilderSubmission[],
     leads: leadsRes.data ?? [],
     activity: activityRes.data ?? [],
+    followupJobs: await listAllFollowupJobs(100).catch(() => []),
   });
 }
 

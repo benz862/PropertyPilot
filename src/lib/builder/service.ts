@@ -464,6 +464,26 @@ export async function listLeadsForAccount(
   return (data ?? []) as BuilderLead[];
 }
 
+/** Find a submission whose listing address line matches a guestbook
+    form's "property_visited" value (the walkthrough guestbook pre-fills
+    it with "14108 Cypress Palm Court, Fort Myers, FL 33919"). */
+export async function findSubmissionByPropertyVisited(
+  propertyVisited: string,
+): Promise<BuilderSubmission | null> {
+  const wanted = propertyVisited.trim().toLowerCase();
+  if (!wanted) return null;
+  const { data } = await builderDb()
+    .from("builder_submissions")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  for (const row of (data ?? []) as BuilderSubmission[]) {
+    const listing = row.packet.listing as ListingInput | undefined;
+    if (listing && listingAddressLine(listing).toLowerCase() === wanted) return row;
+  }
+  return null;
+}
+
 export async function captureLead(input: {
   firstName: string;
   lastName: string;
@@ -472,10 +492,17 @@ export async function captureLead(input: {
   source: string;
   submissionId?: number | null;
   subdomain?: string | null;
+  /** Guestbook sign-ins arrive with the property they visited instead
+      of a submission id — resolved to the listing here. */
+  propertyVisited?: string | null;
 }): Promise<BuilderLead> {
   const db = builderDb();
   let submission: BuilderSubmission | null = null;
   let account: BuilderAccount | null = null;
+  if (!input.submissionId && input.propertyVisited) {
+    submission = await findSubmissionByPropertyVisited(input.propertyVisited);
+    if (submission) input = { ...input, submissionId: submission.id };
+  }
   if (input.submissionId) {
     submission = await getSubmission(input.submissionId);
     if (submission) {
