@@ -1,0 +1,582 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  CTA_CHOICES,
+  HOSTS,
+  LOGO_PLACEMENTS,
+  OUTFIT_PRESETS,
+  STANDARD_LOGO_PLACEMENTS,
+  TOUR_BASE_DOLLARS,
+  VOICES,
+  VOICE_AI_PRICE_DOLLARS,
+  WHITE_LABEL_PRICE_DOLLARS,
+} from "@/lib/builder/config";
+
+const STEPS = [
+  "Listing",
+  "MLS text",
+  "Videos",
+  "Host & voice",
+  "Outfit & logo",
+  "Performance",
+  "Voice AI & output",
+  "Cards & CTA",
+  "Review & submit",
+];
+
+interface RoomState {
+  name: string;
+  facts: string;
+  script: string;
+  seconds: number;
+  photo: File | null;
+  directionNotes: string;
+}
+
+function estimateSeconds(script: string): number {
+  const words = script.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(5, Math.round(words / 2.5));
+}
+
+const selectClass =
+  "h-12 w-full rounded-lg border border-input bg-background px-3 text-sm";
+const inputClass = "h-12";
+
+export function TourForm(props: {
+  agentName: string;
+  agentPhone: string;
+  packLabel: string;
+  subdomain: string;
+}) {
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<{ id: number; ghlStatus: string; ghlDetail: string } | null>(null);
+
+  const [listing, setListing] = useState({
+    address: "", city: "", state: "", zip: "", price: "", beds: "", baths: "",
+    sqft: "", propertyType: "Single Family Residence", yearBuilt: "",
+    headline: "", description: "", lotSize: "", hoaFees: "", parking: "", pool: "", keyFeatures: "",
+  });
+  const [mlsText, setMlsText] = useState("");
+  const [mlsApproved, setMlsApproved] = useState(false);
+  const [welcomeScript, setWelcomeScript] = useState("");
+  const [welcomePhoto, setWelcomePhoto] = useState<File | null>(null);
+  const [rooms, setRooms] = useState<RoomState[]>([]);
+  const [host, setHost] = useState({
+    avatarKind: "preset", avatarId: "maya", voiceKind: "preset", voiceId: "warm-female",
+    rightsConfirmed: false,
+  });
+  const [customAvatar, setCustomAvatar] = useState<File | null>(null);
+  const [customVoice, setCustomVoice] = useState<File | null>(null);
+  const [wardrobe, setWardrobe] = useState({ presetId: "as-pictured", top: "", bottom: "", notes: "" });
+  const [whiteLabel, setWhiteLabel] = useState(false);
+  const [logoPlacement, setLogoPlacement] = useState("chest-left");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [usePpLogo, setUsePpLogo] = useState(true);
+  const [performance, setPerformance] = useState({ emotion: "warm", gestures: "natural", realism: "high" });
+  const [voiceAi, setVoiceAi] = useState(false);
+  const [knowledgeSource, setKnowledgeSource] = useState("");
+  const [intro, setIntro] = useState({ headline: "", subline: "" });
+  const [outro, setOutro] = useState({ headline: "Book your private showing", contactLine: "" });
+  const [cta, setCta] = useState({
+    choice: "book-showing", customText: "", placement: "both",
+    phone: props.agentPhone, email: "", link: "", spokenLine: "Tap the link to book your private showing.",
+  });
+  const [agentPhone, setAgentPhone] = useState(props.agentPhone);
+
+  const welcomeSeconds = useMemo(() => estimateSeconds(welcomeScript), [welcomeScript]);
+  const totalDollars =
+    TOUR_BASE_DOLLARS + (voiceAi ? VOICE_AI_PRICE_DOLLARS : 0) + (whiteLabel ? WHITE_LABEL_PRICE_DOLLARS : 0);
+
+  function setListing(key: string, value: string) {
+    setListing((l) => ({ ...l, [key]: value }));
+  }
+  function setRoom(i: number, patch: Partial<RoomState>) {
+    setRooms((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+  }
+  function addRoom() {
+    if (rooms.length >= 4) return;
+    setRooms((rs) => [...rs, { name: "", facts: "", script: "", seconds: 20, photo: null, directionNotes: "" }]);
+  }
+  function removeRoom(i: number) {
+    setRooms((rs) => rs.filter((_, idx) => idx !== i));
+  }
+
+  const promptSummary = useMemo(() => {
+    const hostName = host.avatarKind === "preset"
+      ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "")
+      : "Your own photo as host";
+    const voiceName = host.voiceKind === "preset"
+      ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "")
+      : "Your own voice";
+    const outfit = OUTFIT_PRESETS.find((o) => o.id === wardrobe.presetId)?.label ?? "";
+    const placement = LOGO_PLACEMENTS.find((p) => p.id === logoPlacement)?.label ?? "";
+    return `${hostName} (host), ${voiceName}. ${outfit}. Logo: ${whiteLabel ? placement : `PropertyPilot logo, ${placement}`}. ${performance.emotion} mood, ${performance.gestures} gestures, ${performance.realism} realism, static camera, host stands and speaks in each photo scene. Welcome at the welcome photo, then ${rooms.map((r) => r.name || "room").join(", ") || "no rooms"}. 9:16, 720p, captions on.`;
+  }, [host, wardrobe, logoPlacement, whiteLabel, performance, rooms]);
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      const packet = {
+        listing: {
+          address: listing.address, city: listing.city, state: listing.state, zip: listing.zip,
+          price: listing.price ? Number(listing.price) : null,
+          beds: listing.beds ? Number(listing.beds) : null,
+          baths: listing.baths ? Number(listing.baths) : null,
+          sqft: listing.sqft ? Number(listing.sqft) : null,
+          propertyType: listing.propertyType,
+          yearBuilt: listing.yearBuilt ? Number(listing.yearBuilt) : null,
+          headline: listing.headline, description: listing.description,
+          lotSize: listing.lotSize, hoaFees: listing.hoaFees, parking: listing.parking,
+          pool: listing.pool, keyFeatures: listing.keyFeatures,
+        },
+        mls: { pastedText: mlsText, extractedJson: "", approved: mlsApproved },
+        welcomeScript,
+        welcomeSeconds,
+        welcomeDirection: { cameraMovement: "static", cameraCustom: "", avatarAction: "stand-speak", avatarActionCustom: "", notes: "" },
+        rooms: rooms.map((r) => ({
+          name: r.name, facts: r.facts, script: r.script, seconds: r.seconds || estimateSeconds(r.script),
+          direction: { cameraMovement: "static", cameraCustom: "", avatarAction: "stand-speak", avatarActionCustom: "", notes: r.directionNotes },
+        })),
+        host,
+        wardrobe: {
+          presetId: wardrobe.presetId,
+          presetLabel: OUTFIT_PRESETS.find((o) => o.id === wardrobe.presetId)?.label ?? "",
+          top: wardrobe.top, bottom: wardrobe.bottom, notes: wardrobe.notes,
+        },
+        logo: { placement: logoPlacement, usePropertyPilot: usePpLogo },
+        performance,
+        whiteLabel,
+        voiceAi,
+        knowledgeSource,
+        intro: {
+          enabled: true, seconds: 5,
+          headline: intro.headline || listing.address,
+          subline: intro.subline || `${listing.city}, ${listing.state}`,
+          showAddress: true, showAgent: true, showLogo: true,
+        },
+        outro: { enabled: true, seconds: 5, headline: outro.headline, contactLine: outro.contactLine, showLogo: true },
+        cta,
+        agentPhone,
+        promptSummary,
+      };
+      const formData = new FormData();
+      formData.set("packet", JSON.stringify(packet));
+      if (welcomePhoto) formData.set("welcomePhoto", welcomePhoto);
+      rooms.forEach((r, i) => {
+        if (r.photo) formData.set(`roomPhoto${i}`, r.photo);
+      });
+      if (customAvatar) formData.set("customAvatar", customAvatar);
+      if (customVoice) formData.set("customVoice", customVoice);
+      if (logoFile) formData.set("logoFile", logoFile);
+      const res = await fetch("/api/builder/submissions", { method: "POST", body: formData });
+      const json = (await res.json()) as { ok: boolean; error?: string; submissionId?: number; ghlStatus?: string; ghlDetail?: string };
+      if (!json.ok) throw new Error(json.error ?? "That submission didn't go through.");
+      setDone({ id: json.submissionId ?? 0, ghlStatus: json.ghlStatus ?? "", ghlDetail: json.ghlDetail ?? "" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That submission didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Your tour is in — submission #{done.id}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            It is saved on your account and queued for production.
+            {done.ghlStatus === "sent"
+              ? " The order reached GoHighLevel."
+              : done.ghlStatus === "not_configured"
+                ? " (GoHighLevel sync is not configured on the server yet — the order is saved and can be re-sent from the admin portal.)"
+                : ""}
+          </p>
+          <Button asChild className="h-12 w-full">
+            <Link href="/builder/dashboard">Back to My Tours</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium">
+          Step {step + 1} of {STEPS.length}: {STEPS[step]}
+        </p>
+        <p className="text-sm text-muted-foreground">{props.packLabel}</p>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div className="h-full bg-primary transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+      </div>
+
+      {step === 0 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <div className="space-y-2"><Label>Street address</Label>
+            <Input className={inputClass} value={listing.address} onChange={(e) => setListing("address", e.target.value)} placeholder="14108 Cypress Palm Court" /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>City</Label>
+              <Input className={inputClass} value={listing.city} onChange={(e) => setListing("city", e.target.value)} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2"><Label>State</Label>
+                <Input className={inputClass} value={listing.state} onChange={(e) => setListing("state", e.target.value)} /></div>
+              <div className="space-y-2"><Label>ZIP</Label>
+                <Input className={inputClass} value={listing.zip} onChange={(e) => setListing("zip", e.target.value)} /></div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>Price ($)</Label>
+              <Input className={inputClass} type="number" value={listing.price} onChange={(e) => setListing("price", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Property type</Label>
+              <Input className={inputClass} value={listing.propertyType} onChange={(e) => setListing("propertyType", e.target.value)} /></div>
+          </div>
+          <div className="grid grid-cols-4 gap-3">
+            <div className="space-y-2"><Label>Beds</Label>
+              <Input className={inputClass} type="number" value={listing.beds} onChange={(e) => setListing("beds", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Baths</Label>
+              <Input className={inputClass} type="number" step="0.5" value={listing.baths} onChange={(e) => setListing("baths", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Sq ft</Label>
+              <Input className={inputClass} type="number" value={listing.sqft} onChange={(e) => setListing("sqft", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Year built</Label>
+              <Input className={inputClass} type="number" value={listing.yearBuilt} onChange={(e) => setListing("yearBuilt", e.target.value)} /></div>
+          </div>
+          <div className="space-y-2"><Label>Headline</Label>
+            <Input className={inputClass} value={listing.headline} onChange={(e) => setListing("headline", e.target.value)} /></div>
+          <div className="space-y-2"><Label>Description</Label>
+            <Textarea rows={5} value={listing.description} onChange={(e) => setListing("description", e.target.value)} /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>Lot size</Label>
+              <Input className={inputClass} value={listing.lotSize} onChange={(e) => setListing("lotSize", e.target.value)} /></div>
+            <div className="space-y-2"><Label>HOA fees</Label>
+              <Input className={inputClass} value={listing.hoaFees} onChange={(e) => setListing("hoaFees", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Parking</Label>
+              <Input className={inputClass} value={listing.parking} onChange={(e) => setListing("parking", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Pool</Label>
+              <Input className={inputClass} value={listing.pool} onChange={(e) => setListing("pool", e.target.value)} /></div>
+          </div>
+          <div className="space-y-2"><Label>Key features</Label>
+            <Textarea rows={3} value={listing.keyFeatures} onChange={(e) => setListing("keyFeatures", e.target.value)} /></div>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 1 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <p className="text-sm text-muted-foreground">Paste the MLS text if you have it — it travels with the packet so production and the Voice AI knowledge base work from the same facts.</p>
+          <Textarea rows={10} value={mlsText} onChange={(e) => setMlsText(e.target.value)} placeholder="Paste MLS text here (optional)" />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={mlsApproved} onChange={(e) => setMlsApproved(e.target.checked)} className="size-4" />
+            This MLS text is approved for use
+          </label>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 2 ? (
+        <Card><CardContent className="space-y-6 pt-6">
+          <div className="space-y-3">
+            <h3 className="font-semibold">Welcome video</h3>
+            <div className="space-y-2"><Label>Welcome photo (usually the front exterior)</Label>
+              <Input type="file" accept="image/*" className={inputClass} onChange={(e) => setWelcomePhoto(e.target.files?.[0] ?? null)} /></div>
+            <div className="space-y-2"><Label>Welcome script (≈{welcomeSeconds}s)</Label>
+              <Textarea rows={4} value={welcomeScript} onChange={(e) => setWelcomeScript(e.target.value)} /></div>
+            <p className="text-sm text-muted-foreground">Static camera; your host stands and speaks in the photo.</p>
+          </div>
+          {rooms.map((room, i) => (
+            <div key={i} className="space-y-3 rounded-lg border p-4">
+              <div className="flex items-center justify-between">
+                <h4 className="font-medium">Room video {i + 1}</h4>
+                <Button variant="ghost" className="text-destructive" onClick={() => removeRoom(i)}>Remove</Button>
+              </div>
+              <div className="space-y-2"><Label>Room name</Label>
+                <Input className={inputClass} value={room.name} onChange={(e) => setRoom(i, { name: e.target.value })} placeholder="Great Room" /></div>
+              <div className="space-y-2"><Label>Photo</Label>
+                <Input type="file" accept="image/*" className={inputClass} onChange={(e) => setRoom(i, { photo: e.target.files?.[0] ?? null })} /></div>
+              <div className="space-y-2"><Label>Facts (dimensions, features)</Label>
+                <Textarea rows={2} value={room.facts} onChange={(e) => setRoom(i, { facts: e.target.value })} /></div>
+              <div className="space-y-2"><Label>Script</Label>
+                <Textarea rows={3} value={room.script} onChange={(e) => setRoom(i, { script: e.target.value, seconds: estimateSeconds(e.target.value) })} /></div>
+              <div className="space-y-2"><Label>Director's notes (optional)</Label>
+                <Input className={inputClass} value={room.directionNotes} onChange={(e) => setRoom(i, { directionNotes: e.target.value })} placeholder="Host stands by the island, kitchen behind" /></div>
+            </div>
+          ))}
+          {rooms.length < 4 ? (
+            <Button variant="outline" className="h-12 w-full" onClick={addRoom}>+ Add a room video ({rooms.length}/4)</Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">Four room videos is the full set — plus the welcome video, that's the five videos in every tour.</p>
+          )}
+        </CardContent></Card>
+      ) : null}
+
+      {step === 3 ? (
+        <Card><CardContent className="space-y-6 pt-6">
+          <div className="space-y-3">
+            <h3 className="font-semibold">Your host</h3>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {HOSTS.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => setHost((s) => ({ ...s, avatarKind: "preset", avatarId: h.id }))}
+                  className={`rounded-lg border p-3 text-left ${host.avatarKind === "preset" && host.avatarId === h.id ? "border-primary bg-primary/5" : "border-border"}`}
+                >
+                  <span className="block font-medium">{h.name}</span>
+                  <span className="block text-xs text-muted-foreground">{h.blurb}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setHost((s) => ({ ...s, avatarKind: "custom" }))}
+                className={`rounded-lg border p-3 text-left ${host.avatarKind === "custom" ? "border-primary bg-primary/5" : "border-border"}`}
+              >
+                <span className="block font-medium">Be your own host</span>
+                <span className="block text-xs text-muted-foreground">Upload your photo</span>
+              </button>
+            </div>
+            {host.avatarKind === "custom" ? (
+              <div className="space-y-2">
+                <Label>Your photo (head and shoulders works best)</Label>
+                <Input type="file" accept="image/*" className={inputClass} onChange={(e) => setCustomAvatar(e.target.files?.[0] ?? null)} />
+              </div>
+            ) : null}
+          </div>
+          <div className="space-y-3">
+            <h3 className="font-semibold">Voice</h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {VOICES.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setHost((s) => ({ ...s, voiceKind: "preset", voiceId: v.id }))}
+                  className={`rounded-lg border p-3 text-left ${host.voiceKind === "preset" && host.voiceId === v.id ? "border-primary bg-primary/5" : "border-border"}`}
+                >
+                  <span className="font-medium">{v.name}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setHost((s) => ({ ...s, voiceKind: "custom" }))}
+                className={`rounded-lg border p-3 text-left ${host.voiceKind === "custom" ? "border-primary bg-primary/5" : "border-border"}`}
+              >
+                <span className="font-medium">Use your own voice</span>
+                <span className="block text-xs text-muted-foreground">Upload a 30–60 second sample</span>
+              </button>
+            </div>
+            {host.voiceKind === "custom" ? (
+              <div className="space-y-2">
+                <Label>Your voice sample (under 20 MB)</Label>
+                <Input type="file" accept="audio/*" className={inputClass} onChange={(e) => setCustomVoice(e.target.files?.[0] ?? null)} />
+              </div>
+            ) : null}
+          </div>
+          {host.avatarKind === "custom" || host.voiceKind === "custom" ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 size-4"
+                checked={host.rightsConfirmed}
+                onChange={(e) => setHost((s) => ({ ...s, rightsConfirmed: e.target.checked }))}
+              />
+              These are mine to use. By uploading my own photo and/or voice, I confirm they are of me (or I have the person's permission) and I have the right to use them in these videos.
+            </label>
+          ) : null}
+        </CardContent></Card>
+      ) : null}
+
+      {step === 4 ? (
+        <Card><CardContent className="space-y-6 pt-6">
+          <div className="space-y-3">
+            <h3 className="font-semibold">Outfit</h3>
+            <select className={selectClass} value={wardrobe.presetId} onChange={(e) => setWardrobe((w) => ({ ...w, presetId: e.target.value }))}>
+              {OUTFIT_PRESETS.map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+            {wardrobe.presetId === "custom" ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2"><Label>Top — colour and style</Label>
+                  <Input className={inputClass} value={wardrobe.top} onChange={(e) => setWardrobe((w) => ({ ...w, top: e.target.value }))} /></div>
+                <div className="space-y-2"><Label>Bottom — skirt, pants, colour</Label>
+                  <Input className={inputClass} value={wardrobe.bottom} onChange={(e) => setWardrobe((w) => ({ ...w, bottom: e.target.value }))} /></div>
+              </div>
+            ) : null}
+            <div className="space-y-2"><Label>Anything else about the look? (optional)</Label>
+              <Input className={inputClass} value={wardrobe.notes} onChange={(e) => setWardrobe((w) => ({ ...w, notes: e.target.value }))} /></div>
+          </div>
+          <div className="space-y-3">
+            <h3 className="font-semibold">Logo</h3>
+            {!whiteLabel ? (
+              <>
+                <p className="text-sm">
+                  This tour carries the <strong>PropertyPilot logo</strong>. Using your own logo — or no logo at all — comes with the White Label add-on (+${WHITE_LABEL_PRICE_DOLLARS} per listing).
+                </p>
+                <div className="space-y-2"><Label>Where should the logo appear?</Label>
+                  <select className={selectClass} value={logoPlacement} onChange={(e) => setLogoPlacement(e.target.value)}>
+                    {STANDARD_LOGO_PLACEMENTS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="button" variant="outline" className="h-11" onClick={() => setWhiteLabel(true)}>
+                  Add White Label to this tour (+${WHITE_LABEL_PRICE_DOLLARS})
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm">White Label is on this tour (+${WHITE_LABEL_PRICE_DOLLARS}) — your branding, your choice.</p>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4" checked={usePpLogo} onChange={(e) => setUsePpLogo(e.target.checked)} />
+                  Use the PropertyPilot logo
+                </label>
+                {!usePpLogo && logoPlacement !== "none" ? (
+                  <div className="space-y-2"><Label>Upload your logo</Label>
+                    <Input type="file" accept="image/*" className={inputClass} onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)} /></div>
+                ) : null}
+                <div className="space-y-2"><Label>Where should the logo appear?</Label>
+                  <select className={selectClass} value={logoPlacement} onChange={(e) => setLogoPlacement(e.target.value)}>
+                    {LOGO_PLACEMENTS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="button" variant="ghost" className="h-11" onClick={() => setWhiteLabel(false)}>
+                  Remove White Label
+                </Button>
+              </>
+            )}
+          </div>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 5 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <div className="space-y-2"><Label>Mood</Label>
+            <select className={selectClass} value={performance.emotion} onChange={(e) => setPerformance((p) => ({ ...p, emotion: e.target.value }))}>
+              <option value="warm">Warm</option>
+              <option value="enthusiastic">Enthusiastic</option>
+              <option value="calm">Calm</option>
+              <option value="professional">Professional</option>
+            </select></div>
+          <div className="space-y-2"><Label>Hand gestures</Label>
+            <select className={selectClass} value={performance.gestures} onChange={(e) => setPerformance((p) => ({ ...p, gestures: e.target.value }))}>
+              <option value="still">Still</option>
+              <option value="subtle">Subtle</option>
+              <option value="natural">Natural</option>
+              <option value="expressive">Expressive</option>
+            </select></div>
+          <div className="space-y-2"><Label>Realism</Label>
+            <select className={selectClass} value={performance.realism} onChange={(e) => setPerformance((p) => ({ ...p, realism: e.target.value }))}>
+              <option value="standard">Standard</option>
+              <option value="high">High realism</option>
+              <option value="maximum">Maximum realism</option>
+            </select></div>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 6 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1 size-4" checked={voiceAi} onChange={(e) => setVoiceAi(e.target.checked)} />
+            <span>
+              <strong>Add Voice AI (+${VOICE_AI_PRICE_DOLLARS} per listing)</strong> — Carol answers buyer questions about this home by phone and on the tour page, from the facts below. 60 included minutes.
+            </span>
+          </label>
+          {voiceAi ? (
+            <div className="space-y-2"><Label>What Carol can say about this home (facts only)</Label>
+              <Textarea rows={6} value={knowledgeSource} onChange={(e) => setKnowledgeSource(e.target.value)} placeholder="Price, beds, baths, sq ft, year built, pool, lanai, garage…" /></div>
+          ) : null}
+          <div className="rounded-lg bg-muted p-4 text-sm">
+            Output: <strong>9:16 vertical · 720p · captions on</strong> — set for every tour, made for phones and social.
+          </div>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 7 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>Intro headline</Label>
+              <Input className={inputClass} value={intro.headline} onChange={(e) => setIntro((v) => ({ ...v, headline: e.target.value }))} placeholder={listing.address || "Address"} /></div>
+            <div className="space-y-2"><Label>Intro subline</Label>
+              <Input className={inputClass} value={intro.subline} onChange={(e) => setIntro((v) => ({ ...v, subline: e.target.value }))} placeholder="City, State" /></div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>Outro headline</Label>
+              <Input className={inputClass} value={outro.headline} onChange={(e) => setOutro((v) => ({ ...v, headline: e.target.value }))} /></div>
+            <div className="space-y-2"><Label>Outro contact line</Label>
+              <Input className={inputClass} value={outro.contactLine} onChange={(e) => setOutro((v) => ({ ...v, contactLine: e.target.value }))} placeholder="Call or text (239) 555-0111" /></div>
+          </div>
+          <div className="space-y-2"><Label>Call to action</Label>
+            <select className={selectClass} value={cta.choice} onChange={(e) => setCta((c) => ({ ...c, choice: e.target.value }))}>
+              {CTA_CHOICES.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+            </select></div>
+          {cta.choice === "custom" ? (
+            <div className="space-y-2"><Label>Custom CTA text</Label>
+              <Input className={inputClass} value={cta.customText} onChange={(e) => setCta((c) => ({ ...c, customText: e.target.value }))} /></div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2"><Label>CTA phone</Label>
+              <Input className={inputClass} value={cta.phone} onChange={(e) => setCta((c) => ({ ...c, phone: e.target.value }))} /></div>
+            <div className="space-y-2"><Label>CTA email</Label>
+              <Input className={inputClass} value={cta.email} onChange={(e) => setCta((c) => ({ ...c, email: e.target.value }))} /></div>
+          </div>
+          <div className="space-y-2"><Label>Spoken CTA line</Label>
+            <Input className={inputClass} value={cta.spokenLine} onChange={(e) => setCta((c) => ({ ...c, spokenLine: e.target.value }))} /></div>
+          <div className="space-y-2"><Label>Your contact phone (travels with the packet)</Label>
+            <Input className={inputClass} value={agentPhone} onChange={(e) => setAgentPhone(e.target.value)} /></div>
+        </CardContent></Card>
+      ) : null}
+
+      {step === 8 ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between"><dt className="text-muted-foreground">Listing</dt><dd className="font-medium">{listing.address}, {listing.city}, {listing.state} {listing.zip}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Price</dt><dd className="font-medium">{listing.price ? `$${Number(listing.price).toLocaleString()}` : "—"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Videos</dt><dd className="font-medium">Welcome + {rooms.length} room{rooms.length === 1 ? "" : "s"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Host</dt><dd className="font-medium">{host.avatarKind === "preset" ? (HOSTS.find((h) => h.id === host.avatarId)?.name ?? "") : "Your photo"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Logo</dt><dd className="font-medium">{whiteLabel ? "Your branding (White Label)" : "PropertyPilot logo"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Voice AI</dt><dd className="font-medium">{voiceAi ? "Included (+$129)" : "Not included"}</dd></div>
+            <div className="flex justify-between border-t pt-2"><dt className="font-medium">Tour total</dt><dd className="font-semibold">${totalDollars.toLocaleString()}</dd></div>
+          </dl>
+          <div className="space-y-2">
+            <Label>How production will make it (summary)</Label>
+            <Textarea rows={4} value={promptSummary} readOnly />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Submitting uses one of your {props.packLabel} slots. Your tour page will live at {props.subdomain}.propertypilot.app.
+          </p>
+        </CardContent></Card>
+      ) : null}
+
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+      <div className="flex gap-2 pb-8">
+        {step > 0 ? (
+          <Button variant="outline" className="h-12 flex-1" onClick={() => setStep((s) => s - 1)}>Back</Button>
+        ) : null}
+        {step < STEPS.length - 1 ? (
+          <Button className="h-12 flex-1" onClick={() => setStep((s) => s + 1)}>Continue</Button>
+        ) : (
+          <Button className="h-12 flex-1" disabled={busy} onClick={submit}>
+            {busy ? "Submitting…" : "Submit this tour"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
