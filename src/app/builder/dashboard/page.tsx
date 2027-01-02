@@ -13,6 +13,7 @@ import { followupCountsBySubmission } from "@/lib/builder/followups";
 import {
   type ListingInput,
   brokerageSlotSplit,
+  isSoldExpired,
   listLeadsForAccount,
   listMySubmissions,
   packOwner,
@@ -230,7 +231,11 @@ export default async function BuilderDashboardPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge>{STATUS_LABEL[s.status] ?? s.status}</Badge>
                       <Badge variant={s.listing_status === "sold" ? "secondary" : "outline"}>
-                        {s.listing_status === "sold" ? "Sold" : "Active"}
+                        {isSoldExpired(s)
+                          ? "Ended"
+                          : s.listing_status === "sold"
+                            ? "Sold"
+                            : "Active"}
                       </Badge>
                       {s.revision > 0 ? <Badge variant="outline">Revision {s.revision}</Badge> : null}
                       {leadCount > 0 ? (

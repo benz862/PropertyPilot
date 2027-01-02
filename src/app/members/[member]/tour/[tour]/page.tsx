@@ -34,6 +34,9 @@ export async function generateMetadata({
   if (!found || !tour) {
     return { title: "Home tour · PropertyPilot" };
   }
+  if (tour.ended) {
+    return { title: "This tour has ended · PropertyPilot" };
+  }
   return {
     title: `${tour.address}, ${tour.city} — Video Tour · ${found.agentName}`,
     description: `${tour.headline} ${tour.price} · ${tour.beds} bed / ${tour.baths} bath / ${tour.sqft} sq ft in ${tour.city}, ${tour.state}. Watch the full video tour with ${found.agentName} of ${found.brokerage}.`,
@@ -50,6 +53,50 @@ export default async function MemberTourPage({ params }: PageProps) {
   if (!tour) {
     notFound();
   }
+
+  // A sold tour serves as a showcase for 90 days, then stops: no
+  // videos, photos, facts or booking — just the ended notice. (This is
+  // a page, not a route handler, so it renders with a 200; the tour
+  // content itself is never sent.)
+  if (tour.ended) {
+    return (
+      <main className="flex-1">
+        <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
+          <Link
+            href="/"
+            className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            ← More tours from {found.agentName}
+          </Link>
+
+          <header className="mt-6">
+            <p className="text-sm font-medium tracking-wide text-muted-foreground uppercase">
+              {found.agentName} · {found.brokerage}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-normal text-foreground sm:text-4xl">
+              This tour has ended
+            </h1>
+            <p className="mt-3 text-lg text-muted-foreground">
+              {tour.address} · {tour.city}, {tour.state} {tour.zip}
+            </p>
+          </header>
+
+          <p className="mt-8 max-w-md leading-relaxed text-muted-foreground">
+            This home has sold, and its video tour is no longer available.
+            For {found.agentName}&apos;s current listings, see the tours on
+            their page — or call {found.phoneDisplay}.
+          </p>
+
+          <footer className="mt-10">
+            <p className="text-xs text-muted-foreground">
+              Video tour by PropertyPilot
+            </p>
+          </footer>
+        </div>
+      </main>
+    );
+  }
+
   const houseNumber = tour.address.match(/^\d+/)?.[0] ?? "";
 
   return (

@@ -26,6 +26,11 @@ export interface MemberTour {
   /** The tour's voice-agent (Carol) phone line, when the tour carries the
       Voice AI add-on. Absent = no voice agent on this listing. */
   carolPhone?: string;
+  /** True when a sold tour's 90-day showcase has run out: the tour page
+      serves a branded "This tour has ended" page instead of the tour.
+      Only builder-resolved tours can be ended; the static registry
+      carries no sold state. */
+  ended?: boolean;
 }
 
 export interface Member {

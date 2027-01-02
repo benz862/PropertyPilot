@@ -11,9 +11,11 @@ import {
 } from "@/lib/builder/service";
 
 /**
- * Mark a listing sold (frees its slot, tour stays as a showcase), return it
- * to active (re-uses a slot), or delete it. Authorized either by the signed-in
- * owning member or by the submission's unguessable management code.
+ * Mark a listing sold (frees its slot, tour stays as a showcase for
+ * 90 days, then stops — see isSoldExpired), return it to active
+ * (re-uses a slot, clears the sold clock), or delete it. Authorized
+ * either by the signed-in owning member or by the submission's
+ * unguessable management code.
  */
 export async function POST(
   request: Request,
@@ -54,9 +56,10 @@ export async function POST(
       return NextResponse.json({ ok: true, deleted: true });
     }
     if (op === "sold") {
+      const now = new Date().toISOString();
       await db
         .from("builder_submissions")
-        .update({ listing_status: "sold", updated_at: new Date().toISOString() })
+        .update({ listing_status: "sold", sold_at: now, updated_at: now })
         .eq("id", submission.id);
       await logActivity(actorId, "tour_sold", `${listing.address} — submission #${submission.id} marked Sold`);
       return NextResponse.json({ ok: true, listingStatus: "sold" });
@@ -81,7 +84,7 @@ export async function POST(
       }
       await db
         .from("builder_submissions")
-        .update({ listing_status: "active", updated_at: new Date().toISOString() })
+        .update({ listing_status: "active", sold_at: null, updated_at: new Date().toISOString() })
         .eq("id", submission.id);
       await logActivity(actorId, "tour_active", `${listing.address} — submission #${submission.id} back to Active`);
       return NextResponse.json({ ok: true, listingStatus: "active" });

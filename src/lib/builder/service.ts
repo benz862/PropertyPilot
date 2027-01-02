@@ -239,6 +239,30 @@ export async function slotUsage(owner: BuilderAccount): Promise<{
   };
 }
 
+/** Days a sold tour stays up free as the member's showcase before it
+    stops (Glenn, Jan 2 2027: "sold tours stop after 90 days"). */
+export const SOLD_SHOWCASE_DAYS = 90;
+
+/**
+ * True when a sold tour's 90-day showcase has run out. Enforced on
+ * read — the public tour page serves a "This tour has ended" page and
+ * the dashboard badges the tour "Ended" — never by deleting the row,
+ * so the member can still bring it back to active (which clears
+ * sold_at). A sold row with no sold_at (pre-migration data the
+ * backfill hasn't reached) can't be aged, so it keeps serving.
+ */
+export function isSoldExpired(submission: {
+  listing_status: string;
+  sold_at?: string | null;
+}): boolean {
+  if (submission.listing_status !== "sold" || !submission.sold_at) {
+    return false;
+  }
+  const soldAt = new Date(submission.sold_at).getTime();
+  if (Number.isNaN(soldAt)) return false;
+  return Date.now() - soldAt > SOLD_SHOWCASE_DAYS * 24 * 60 * 60 * 1000;
+}
+
 /** Live (active) tours one account holds against its slots. */
 export async function countActiveSubmissions(accountId: number): Promise<number> {
   const { data } = await builderDb()

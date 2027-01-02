@@ -7,6 +7,7 @@ import {
 } from "@/lib/builder/db";
 import {
   findAccountBySubdomain,
+  isSoldExpired,
   type ListingInput,
 } from "@/lib/builder/service";
 
@@ -26,6 +27,8 @@ import {
  *
  * A submission becomes a public tour once it exists as a submission (the
  * builder only stores submitted tours — drafts never reach this table).
+ * A sold tour keeps serving as a showcase for 90 days, then arrives
+ * here flagged `ended` and its page serves "This tour has ended".
  * Hosted video URLs are attached by production outside the packet, so a
  * brand-new builder tour renders with its photos first and gains videos
  * when production links them (the bespoke demo page pattern).
@@ -92,6 +95,7 @@ function tourFromSubmission(submission: BuilderSubmission): MemberTour | null {
     guestbookUrl: guestbookUrl(listing),
     isDemo: false,
     carolPhone: packet.voiceAi?.included ? CAROL_PHONE_DISPLAY : undefined,
+    ended: isSoldExpired(submission),
   };
 }
 

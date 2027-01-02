@@ -66,6 +66,9 @@ export interface BuilderSubmission {
   manage_token: string;
   status: "submitted" | "in_production" | "delivered";
   listing_status: "active" | "sold";
+  /** When the tour was marked sold; null while active. Sold tours stop
+      serving 90 days after this (see isSoldExpired in service.ts). */
+  sold_at: string | null;
   packet: Record<string, unknown>;
   property_code: string | null;
   revision: number;

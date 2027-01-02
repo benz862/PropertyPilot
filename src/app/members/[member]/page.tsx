@@ -111,12 +111,18 @@ export default async function MemberHomePage({ params }: PageProps) {
                       {tour.sqft} sq ft
                     </span>
                   </div>
-                  <Button className="mt-5 w-full sm:w-auto" asChild>
-                    <Link href={`/tour/${tour.slug}`}>
-                      <Play className="mr-2 size-4" aria-hidden />
-                      Watch the tour
-                    </Link>
-                  </Button>
+                  {tour.ended ? (
+                    <p className="mt-5 text-sm font-medium text-muted-foreground">
+                      This tour has ended — the home has sold.
+                    </p>
+                  ) : (
+                    <Button className="mt-5 w-full sm:w-auto" asChild>
+                      <Link href={`/tour/${tour.slug}`}>
+                        <Play className="mr-2 size-4" aria-hidden />
+                        Watch the tour
+                      </Link>
+                    </Button>
+                  )}
                   {tour.isDemo ? (
                     <p className="mt-4 text-xs text-muted-foreground">
                       Demo listing — fictional property, shown for demonstration
