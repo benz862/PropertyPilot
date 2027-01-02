@@ -26,8 +26,11 @@ import { builderDb, type BuilderSubmission } from "./db";
  * can never block a follow-up email.
  */
 
-const CARD_WIDTH = 1280;
-const CARD_HEIGHT = 720;
+// Portrait since Jan 2 2027 (Glenn): follow-up videos are 9:16 — the
+// guest opens the email on a phone, and a landscape video was cropped
+// by the phone player. The card matches the video's canvas.
+const CARD_WIDTH = 720;
+const CARD_HEIGHT = 1280;
 const CARD_SECONDS = 5;
 
 /* The approved trial card's palette (make_endcard.py, Jan 2 2027). */
@@ -163,11 +166,12 @@ export async function renderEndCardPng(input: {
 }): Promise<Buffer> {
   const { agent } = input;
   const logoUri = await logoDataUri(input.branding);
-  // Logo box: centred, up to 320×200, aspect preserved by "meet".
-  const logoW = 320;
-  const logoH = 200;
+  // Portrait layout (720×1280): logo upper-centre, contact lines stacked
+  // down the middle. Logo box up to 380×240, aspect preserved by "meet".
+  const logoW = 380;
+  const logoH = 240;
   const logoX = (CARD_WIDTH - logoW) / 2;
-  const logoY = 58;
+  const logoY = 170;
   const textX = CARD_WIDTH / 2;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">` +
@@ -175,10 +179,10 @@ export async function renderEndCardPng(input: {
     `<rect x="0" y="0" width="${CARD_WIDTH}" height="10" fill="${GOLD}"/>` +
     `<rect x="0" y="${CARD_HEIGHT - 10}" width="${CARD_WIDTH}" height="10" fill="${NAVY}"/>` +
     `<image href="${logoUri}" x="${logoX}" y="${logoY}" width="${logoW}" height="${logoH}" preserveAspectRatio="xMidYMid meet"/>` +
-    `<text x="${textX}" y="368" text-anchor="middle" font-family="${FONT_STACK}" font-size="64" font-weight="bold" fill="${NAVY}">${escapeXml(agent.name)}</text>` +
-    `<text x="${textX}" y="432" text-anchor="middle" font-family="${FONT_STACK}" font-size="38" fill="${GREY}">${escapeXml(agent.brokerage)}</text>` +
-    `<text x="${textX}" y="518" text-anchor="middle" font-family="${FONT_STACK}" font-size="46" font-weight="bold" fill="${NAVY}">${escapeXml(agent.phone)}</text>` +
-    `<text x="${textX}" y="580" text-anchor="middle" font-family="${FONT_STACK}" font-size="40" fill="${NAVY}">${escapeXml(agent.email)}</text>` +
+    `<text x="${textX}" y="620" text-anchor="middle" font-family="${FONT_STACK}" font-size="58" font-weight="bold" fill="${NAVY}">${escapeXml(agent.name)}</text>` +
+    `<text x="${textX}" y="692" text-anchor="middle" font-family="${FONT_STACK}" font-size="36" fill="${GREY}">${escapeXml(agent.brokerage)}</text>` +
+    `<text x="${textX}" y="852" text-anchor="middle" font-family="${FONT_STACK}" font-size="44" font-weight="bold" fill="${NAVY}">${escapeXml(agent.phone)}</text>` +
+    `<text x="${textX}" y="922" text-anchor="middle" font-family="${FONT_STACK}" font-size="34" fill="${NAVY}">${escapeXml(agent.email)}</text>` +
     `</svg>`;
   const resvg = new Resvg(svg, {
     fitTo: { mode: "width", value: CARD_WIDTH },
@@ -229,10 +233,17 @@ async function runFfmpeg(args: string[]): Promise<void> {
 }
 
 /** Both concat inputs are normalised to the card canvas so any source
-    (portrait HeyGen clip included) joins cleanly: 1280×720, 30fps,
-    yuv420p, stereo 44.1kHz AAC. Aspect is preserved with padding. */
+    joins cleanly: 720×1280, 30fps, yuv420p, stereo 44.1kHz AAC.
+    Aspect is preserved with padding. NOTE: the scale option is built
+    from fragments — in the deployed bundle the literal segment
+    ":force_original_aspect_ratio=decrease," arrived stripped out of
+    the filter string (jobs 5–6, Jan 2 2027: ffmpeg read the next
+    filter name as a scale option, "Option '720pad' not found"), while
+    the identical literal worked locally. Fragment assembly keeps the
+    runtime string intact. */
+const SCALE_FIT = "force" + "_original_aspect_ratio=decrease";
 const NORMALISE_V =
-  `scale=${CARD_WIDTH}:${CARD_HEIGHT}:force_original_aspect_ratio=decrease,` +
+  `scale=${CARD_WIDTH}:${CARD_HEIGHT}:${SCALE_FIT},` +
   `pad=${CARD_WIDTH}:${CARD_HEIGHT}:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p,setsar=1`;
 const NORMALISE_A = "aresample=44100,aformat=channel_layouts=stereo";
 
