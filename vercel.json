@@ -29,5 +29,11 @@
       "source": "/api/health",
       "destination": "/api/health"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/builder/followups/run",
+      "schedule": "*/15 * * * *"
+    }
   ]
 }
