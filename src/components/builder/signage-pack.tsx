@@ -273,8 +273,8 @@ function TentInstructions({ data }: { data: SignageData }) {
         Tent cards in three steps
       </h2>
       <p className="mt-[0.1in] text-[13pt]" style={{ color: GREY }}>
-        Each tent sheet prints two room tents — cut the sheet in half, then
-        fold each half into a standing tent.
+        Each tent sheet prints two tents of one room — cut the sheet in
+        half, then fold each half into a standing tent.
       </p>
       {frames.map((frame) => (
         <div key={frame.label} className="mt-[0.22in]">
@@ -307,23 +307,21 @@ export function SignagePack({ data }: { data: SignageData }) {
     sub: "Scan to watch this room's video tour",
     qrSvg: roomQrs[index] ?? "",
   }));
-  const frontTent: TentSpec = {
-    title: "Take the video tour",
-    sub: "Scan to walk every room of this home",
-    qrSvg: frontQr,
-  };
   const guestbookTent: TentSpec = {
     title: "Sign the guestbook",
     sub: "Scan to sign in — it takes about 20 seconds",
     qrSvg: guestbookQr,
   };
-  const tentItems =
-    roomTents.length > 0 ? [...roomTents] : [frontTent, guestbookTent];
-  if (tentItems.length % 2 === 1) tentItems.push(frontTent);
-  const tentSheets: [TentSpec, TentSpec][] = [];
-  for (let i = 0; i + 1 < tentItems.length; i += 2) {
-    tentSheets.push([tentItems[i] as TentSpec, tentItems[i + 1] as TentSpec]);
-  }
+  // Glenn's pairing rule (Jan 2, 2027): SAME room per sheet — each tent
+  // sheet carries two tents of one room (one sheet per room), plus one
+  // guestbook sheet with two guestbook tents. Every tent carries its
+  // subject on BOTH faces, so it works from either side of a counter.
+  const tentSheets: [TentSpec, TentSpec][] = [
+    ...roomTents.map(
+      (tent): [TentSpec, TentSpec] => [tent, tent] as [TentSpec, TentSpec],
+    ),
+    [guestbookTent, guestbookTent] as [TentSpec, TentSpec],
+  ];
 
   return (
     <div className="signage-pack">

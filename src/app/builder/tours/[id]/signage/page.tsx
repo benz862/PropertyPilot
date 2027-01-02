@@ -146,7 +146,8 @@ export default async function SignagePage({
             One letter page each: the front-door sign, a full-page sign for
             every room with its photo, the guestbook sign, a three-photo
             tent-card instruction page (print, cut, fold), then tent-card
-            sheets (two tents per sheet — cut on the centre line, fold each
+            sheets (two tents of the same room per sheet, one sheet per
+            room, plus a guestbook sheet — cut on the centre line, fold each
             half into a standing tent). Every code is a styled PropertyPilot
             QR pointing at this tour&apos;s short links
             {registry ? (
