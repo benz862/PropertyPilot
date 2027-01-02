@@ -14,7 +14,6 @@ import {
   LOGO_PLACEMENTS,
   OUTFIT_PRESETS,
   STANDARD_LOGO_PLACEMENTS,
-  TOUR_BASE_DOLLARS,
   VOICES,
   VOICE_AI_PRICE_DOLLARS,
   matchedVoiceForHost,
@@ -139,8 +138,6 @@ export function TourForm(props: {
   const [agentPhone, setAgentPhone] = useState(props.agentPhone);
 
   const welcomeSeconds = useMemo(() => estimateSeconds(welcomeScript), [welcomeScript]);
-  const totalDollars =
-    TOUR_BASE_DOLLARS + (voiceAi ? VOICE_AI_PRICE_DOLLARS : 0) + (whiteLabel ? WHITE_LABEL_PRICE_DOLLARS : 0);
 
   function updateListing(key: string, value: string) {
     setListing((l) => ({ ...l, [key]: value }));
@@ -922,9 +919,13 @@ export function TourForm(props: {
             <div className="flex justify-between"><dt className="text-muted-foreground">Host</dt><dd className="font-medium">{host.avatarKind === "preset" ? <>{(host.displayName ?? "").trim() || (selectedHost?.name ?? "")}{(host.displayName ?? "").trim() && selectedHost && (host.displayName ?? "").trim() !== selectedHost.name ? ` (preset ${selectedHost.name})` : ""}</> : ((host.displayName ?? "").trim() || "Your photo")}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Voice</dt><dd className="font-medium">{host.voiceKind === "preset" ? (VOICES.find((v) => v.id === host.voiceId)?.name ?? "") : "Your voice"}{voiceIsMatched && selectedHost ? ((host.displayName ?? "").trim() && (host.displayName ?? "").trim() !== selectedHost.name ? ` (${selectedHost.name}'s own voice, performing as ${(host.displayName ?? "").trim()})` : ` (${selectedHost.name}'s own voice)`) : ""}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Logo</dt><dd className="font-medium">{whiteLabel ? "Your branding (White Label)" : "PropertyPilot logo"}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Voice AI</dt><dd className="font-medium">{voiceAi ? "Included (+$129)" : "Not included"}</dd></div>
-            <div className="flex justify-between border-t pt-2"><dt className="font-medium">Tour total</dt><dd className="font-semibold">${totalDollars.toLocaleString()}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Voice AI</dt><dd className="font-medium">{voiceAi ? `Included (+$${VOICE_AI_PRICE_DOLLARS})` : "Not included"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">White Label</dt><dd className="font-medium">{whiteLabel ? `Included (+$${WHITE_LABEL_PRICE_DOLLARS})` : "Not included"}</dd></div>
           </dl>
+          <p className="text-sm text-muted-foreground">
+            No per-tour charge — the two add-ons above are the only extras a tour can carry,
+            and they apply only when you choose them.
+          </p>
           <div className="space-y-2">
             <Label>How production will make it (summary)</Label>
             <Textarea rows={4} value={promptSummary} readOnly />

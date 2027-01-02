@@ -43,6 +43,17 @@ export default async function BuilderOrdersPage() {
                     {o.status === "paid" ? "Paid" : o.status === "cancelled" ? "Cancelled" : "Pending payment"}
                   </Badge>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Ordered{" "}
+                  {new Date(o.created_at).toLocaleDateString("en-US", {
+                    month: "short", day: "numeric", year: "numeric",
+                  })}
+                  {o.paid_at
+                    ? ` · paid ${new Date(o.paid_at).toLocaleDateString("en-US", {
+                        month: "short", day: "numeric", year: "numeric",
+                      })}`
+                    : ""}
+                </p>
                 {o.status === "pending_payment" ? (
                   <div className="space-y-2">
                     {o.checkout_url ? (
@@ -66,11 +77,11 @@ export default async function BuilderOrdersPage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{owner.pack_active ? "Switch or add a pack" : "Choose your pack"}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{owner.pack_active ? "Add capacity — switch or add a pack" : "Choose your pack"}</CardTitle></CardHeader>
         <CardContent>
           <BuyPackButtons hasActivePack={owner.pack_active} />
           <p className="mt-3 text-sm text-muted-foreground">
-            Packs are flat per month — unused listings are not refunded or carried over.
+            Unused listings are not refunded or carried over.
           </p>
         </CardContent>
       </Card>

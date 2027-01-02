@@ -42,15 +42,18 @@ export function BuyPackButtons({ hasActivePack }: { hasActivePack: boolean }) {
           <div>
             <p className="font-semibold">{pack.label}</p>
             <p className="text-sm text-muted-foreground">
-              {pack.slots} listing{pack.slots === 1 ? "" : "s"} · ${pack.priceDollars.toLocaleString()}
-              {pack.billing === "monthly" ? "/mo" : " one-time"} · ${pack.perListingDollars}/listing
+              {pack.slots} listing{pack.slots === 1 ? "" : "s"} at a time ·{" "}
+              {pack.billing === "monthly" ? "monthly" : "one-time"}
             </p>
           </div>
           <Button className="h-11" disabled={busy === pack.tier} onClick={() => buy(pack.tier)}>
-            {busy === pack.tier ? "Starting…" : hasActivePack ? "Switch / renew" : "Buy"}
+            {busy === pack.tier ? "Starting…" : hasActivePack ? "Switch to this pack" : "Add this pack"}
           </Button>
         </div>
       ))}
+      <p className="text-sm text-muted-foreground">
+        The total for the pack you pick is shown at checkout, before you pay — nothing is charged here.
+      </p>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
