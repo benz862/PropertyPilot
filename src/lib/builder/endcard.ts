@@ -234,18 +234,24 @@ async function runFfmpeg(args: string[]): Promise<void> {
 
 /** Both concat inputs are normalised to the card canvas so any source
     joins cleanly: 720×1280, 30fps, yuv420p, stereo 44.1kHz AAC.
-    Aspect is preserved with padding. NOTE: the scale option is built
-    from fragments — in the deployed bundle the literal segment
-    ":force_original_aspect_ratio=decrease," arrived stripped out of
-    the filter string (jobs 5–6, Jan 2 2027: ffmpeg read the next
-    filter name as a scale option, "Option '720pad' not found"), while
-    the identical literal worked locally. Fragment assembly keeps the
-    runtime string intact. */
+    Aspect is preserved with padding. NOTE: the scale option name is
+    built from fragments and the chain is join(",")-assembled — see
+    the comment at NORMALISE_V for the deployed-bundle comma bug
+    (jobs 5–8, Jan 2 2027) this defends against. */
 const SCALE_FIT = "force" + "_original_aspect_ratio=decrease";
-const NORMALISE_V =
-  `scale=${CARD_WIDTH}:${CARD_HEIGHT}:${SCALE_FIT},` +
-  `pad=${CARD_WIDTH}:${CARD_HEIGHT}:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p,setsar=1`;
-const NORMALISE_A = "aresample=44100,aformat=channel_layouts=stereo";
+// The chain is assembled with join(",") — never a comma at a string
+// concatenation boundary. In the deployed bundle, a comma sitting at
+// the end of a template literal joined with + arrived stripped
+// (jobs 5–8), which broke ffmpeg's filter parsing; commas inside a
+// single literal were unaffected.
+const NORMALISE_V = [
+  `scale=${CARD_WIDTH}:${CARD_HEIGHT}:${SCALE_FIT}`,
+  `pad=${CARD_WIDTH}:${CARD_HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
+  "fps=30",
+  "format=yuv420p",
+  "setsar=1",
+].join(",");
+const NORMALISE_A = ["aresample=44100", "aformat=channel_layouts=stereo"].join(",");
 
 /**
  * Download the source video, append the 5-second card, and write the
