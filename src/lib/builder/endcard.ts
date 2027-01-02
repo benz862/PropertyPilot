@@ -211,10 +211,21 @@ async function downloadToFile(source: string, dest: string): Promise<void> {
 }
 
 async function runFfmpeg(args: string[]): Promise<void> {
-  await execFileAsync(ffmpegBinary(), args, {
-    maxBuffer: 16 * 1024 * 1024,
-    timeout: 10 * 60 * 1000,
-  });
+  try {
+    await execFileAsync(ffmpegBinary(), args, {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 10 * 60 * 1000,
+    });
+  } catch (err) {
+    // execFile's default message is just the command line — useless for
+    // diagnosing a failed render. Surface ffmpeg's own stderr tail so
+    // the runner's recorded note names the actual problem.
+    const stderr = (err as { stderr?: string }).stderr ?? "";
+    const tail = stderr.trim().split("\n").slice(-4).join(" ").slice(0, 400);
+    throw new Error(
+      `ffmpeg failed${tail ? `: ${tail}` : `: ${err instanceof Error ? err.message : "unknown error"}`}`,
+    );
+  }
 }
 
 /** Both concat inputs are normalised to the card canvas so any source
