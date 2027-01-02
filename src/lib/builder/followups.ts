@@ -118,6 +118,61 @@ export function followupWatchUrl(subdomain: string, watchToken: string): string 
   return `https://${subdomain}.propertypilot.app/follow-up/${watchToken}`;
 }
 
+/* Narration is always spelled out phonetically (Glenn's rule, Jan 2,
+   2027): prices, measurements, addresses and phone numbers are written
+   as spoken words in the SCRIPT, so no voice engine has to guess at
+   digits. The email keeps normal digits — it is read, not narrated. */
+const SMALL_WORDS = [
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+  "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+  "sixteen", "seventeen", "eighteen", "nineteen",
+];
+const TENS_WORDS = [
+  "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+  "eighty", "ninety",
+];
+
+function intWords(n: number): string {
+  if (n < 20) return SMALL_WORDS[n];
+  if (n < 100) {
+    const rest = n % 10;
+    return TENS_WORDS[Math.floor(n / 10)] + (rest ? `-${SMALL_WORDS[rest]}` : "");
+  }
+  if (n < 1000) {
+    const rest = n % 100;
+    return `${SMALL_WORDS[Math.floor(n / 100)]} hundred` + (rest ? ` ${intWords(rest)}` : "");
+  }
+  const rest = n % 1000;
+  return `${intWords(Math.floor(n / 1000))} thousand` + (rest ? ` ${intWords(rest)}` : "");
+}
+
+/** "2,486" -> "two thousand four hundred eighty-six"; "3.5" -> "three and a half" */
+function spokenNumber(value: string | number): string {
+  const raw = String(value).replace(/,/g, "").trim();
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return raw;
+  if (Number.isInteger(num)) return intWords(num);
+  const whole = Math.floor(num);
+  const frac = Math.round((num - whole) * 10);
+  if (frac === 5) return `${intWords(whole)} and a half`;
+  return `${intWords(whole)} point ${intWords(frac)}`;
+}
+
+/** House number becomes words; the ZIP is dropped (nobody narrates it). */
+function spokenAddress(address: string): string {
+  const noZip = address.replace(/,?\s*\d{5}(-\d{4})?\s*$/, "");
+  return noZip.replace(/^\s*(\d[\d,]*)\s+/, (_m, num: string) => `${spokenNumber(num)} `);
+}
+
+/** "(239) 372-5111" -> "two three nine, three seven two, five one one one" */
+function spokenPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if (digits.length !== 10) return phone;
+  const word = (d: string) => SMALL_WORDS[Number(d)];
+  const group = (s: string) => s.split("").map(word).join(" ");
+  return `${group(digits.slice(0, 3))}, ${group(digits.slice(3, 6))}, ${group(digits.slice(6))}`;
+}
+
 export function composeFollowupScript(input: {
   guestFirstName: string;
   listing: ListingInput;
@@ -127,19 +182,19 @@ export function composeFollowupScript(input: {
   const { listing, agent } = input;
   const first = input.guestFirstName.trim() || "there";
   const facts = [
-    listing.beds ? `${listing.beds} bedrooms` : "",
-    listing.baths ? `${listing.baths} baths` : "",
-    listing.sqft ? `${listing.sqft.toLocaleString()} square feet` : "",
+    listing.beds ? `${spokenNumber(listing.beds)} bedrooms` : "",
+    listing.baths ? `${spokenNumber(listing.baths)} baths` : "",
+    listing.sqft ? `${spokenNumber(listing.sqft)} square feet` : "",
   ]
     .filter(Boolean)
     .join(", ");
   return (
-    `Hi ${first}, thanks for coming by ${listing.address} today. ` +
+    `Hi ${first}, thanks for coming by ${spokenAddress(listing.address)} today. ` +
     `This is ${input.hostName}, with a personal note from ${agent.name} at ${agent.brokerage}. ` +
     `${listing.headline}. ${facts ? `This home offers ${facts}. ` : ""}` +
     `${listing.keyFeatures ? `Highlights: ${listing.keyFeatures}. ` : ""}` +
     `If you'd like a private look, ${agent.name} would love to show you around. ` +
-    `You'll see ${agent.name}'s card at the end of this video — call or text ${agent.phone} any time. ` +
+    `You'll see ${agent.name}'s card at the end of this video — call or text ${spokenPhone(agent.phone)} any time. ` +
     `Thanks again for stopping by, ${first}.`
   );
 }
