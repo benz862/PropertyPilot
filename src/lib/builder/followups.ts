@@ -681,12 +681,22 @@ export async function runFollowupJobs(): Promise<{
     }
   }
 
+  // Manual video mode (Glenn, Jan 2 2027): HeyGen is not used for
+  // production follow-ups — the videos are produced on Higgsfield by
+  // Wallace. With FOLLOWUP_VIDEO_MODE=manual the runner leaves queued
+  // jobs untouched (no HeyGen start, no failure) until a finished
+  // video is attached by setting the job's heygen_video_id to
+  // "manual:<videoUrl>" and its status to "generating"; the poll step
+  // below then treats it as completed and the normal end-card + email
+  // flow takes over.
+  const manualVideo = process.env.FOLLOWUP_VIDEO_MODE === "manual";
+
   const { data: queued } = await db
     .from("builder_followup_jobs")
     .select("*")
     .eq("status", "queued")
     .limit(20);
-  for (const job of (queued ?? []) as BuilderFollowupJob[]) {
+  for (const job of manualVideo ? [] : ((queued ?? []) as BuilderFollowupJob[])) {
     const submission = await getSubmission(job.submission_id);
     if (!submission) {
       await updateJob(job.id, { status: "failed", failure_reason: "The tour no longer exists." });
@@ -710,7 +720,15 @@ export async function runFollowupJobs(): Promise<{
     .limit(20);
   for (const job of (generating ?? []) as BuilderFollowupJob[]) {
     if (!job.heygen_video_id) continue;
-    const polled = await heygenPoll(job.heygen_video_id);
+    // A "manual:" video id means Wallace produced the video himself
+    // (Higgsfield) and attached its URL — it is already complete.
+    const polled = job.heygen_video_id.startsWith("manual:")
+      ? {
+          state: "completed" as const,
+          videoUrl: job.heygen_video_id.slice("manual:".length),
+          durationSeconds: null,
+        }
+      : await heygenPoll(job.heygen_video_id);
     if (polled.state === "completed") {
       // End card (Glenn, Jan 2 2027): every follow-up video ends with
       // the agent's 5-second contact card baked into the MP4. Best
