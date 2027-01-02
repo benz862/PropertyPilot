@@ -341,6 +341,40 @@ export async function getFollowupWatchData(
 /* HeyGen generation (behind HEYGEN_API_KEY — never faked)             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Preset host -> HeyGen avatar + matched voice (HeyGen v3).
+ *
+ * A realtor may pick a different host per property, so the follow-up
+ * video for a listing is generated with THAT tour's host and the voice
+ * matched to it (each avatar's own default voice), not one global
+ * avatar. Keyed by the builder's preset host id (config.ts HOSTS);
+ * avatar ids / voice ids are real entries from the HeyGen account.
+ * Hosts without an entry here (and custom agent-photo hosts) fall back
+ * to the HEYGEN_AVATAR_ID / HEYGEN_VOICE_ID env pair.
+ */
+const HOST_HEYGEN: Record<string, { avatarId: string; voiceId: string; avatarName: string }> = {
+  // Maya — "Warm, polished, confident" -> HeyGen "Maya"
+  maya: { avatarId: "e5c37e51a2c848989158b30cdaa55784", voiceId: "PRIrTq8BsZXJnFV4mUD2", avatarName: "Maya" },
+  // Daniel — "Steady, friendly, assured" -> HeyGen "Daniel"
+  daniel: { avatarId: "73ee1908647a47a0a405da0228f9d1d6", voiceId: "0c23804af39a4946ac6fda42bfff2738", avatarName: "Daniel" },
+  // Sofia — "Bright, elegant, welcoming" -> HeyGen "Sofia"
+  sofia: { avatarId: "96b78b4296a049a495ca1b7f622c0451", voiceId: "5d31a5baae384ddf8b1aee12006a34ca", avatarName: "Sofia" },
+  // Robert — "Calm, seasoned, trustworthy" -> HeyGen "George" (no "Robert" avatar in the account)
+  robert: { avatarId: "c01174e3036b4f7387a85876b30a39d7", voiceId: "c69301f2e6b340449ba89a667fd90684", avatarName: "George" },
+  // Priya — "Crisp, warm, professional" -> HeyGen "Priya"
+  priya: { avatarId: "c77a366eaa9d4491b1e53bb33eb78b5a", voiceId: "86cdb724e17541f6bc77155beaca681e", avatarName: "Priya" },
+  // Arjun — "Energetic, clear, upbeat" -> HeyGen "Aditya" (no "Arjun" avatar in the account)
+  arjun: { avatarId: "466e16b3ff07435a8317e2758bc7f902", voiceId: "09c3d65e44e247dd8b78a97a903feb58", avatarName: "Aditya" },
+  // Jasmine — "Relaxed, personable, natural" -> HeyGen "Annie" (no "Jasmine" avatar in the account)
+  jasmine: { avatarId: "e0e84faea390465896db75a83be45085", voiceId: "330290724a1b470fb63153f34d4c0183", avatarName: "Annie" },
+  // Marcus — "Confident, smooth, engaging" -> HeyGen "Marcus"
+  marcus: { avatarId: "1732928358", voiceId: "9ddfd7bdaab34e22b59e947c9f34015f", avatarName: "Marcus" },
+  // Mei-Lin — "Gentle, precise, gracious" -> HeyGen "Meilin"
+  "mei-lin": { avatarId: "958a42efa3fa4248baac91baa5bf14cf", voiceId: "1ec2a85e206d4748a3b795696f664ee9", avatarName: "Meilin" },
+  // Kenji — "Composed, clear, courteous" -> HeyGen "Kenji"
+  kenji: { avatarId: "74b11a3a81394afa81cd96ed1580d031", voiceId: "76d38d2180e74bf29baf916be2578bac", avatarName: "Kenji" },
+};
+
 async function heygenStart(
   job: BuilderFollowupJob,
   submission: BuilderSubmission,
@@ -348,9 +382,18 @@ async function heygenStart(
   const key = process.env.HEYGEN_API_KEY;
   if (!key) return { error: "HEYGEN_API_KEY is not configured." };
   const host = submission.packet.host as
-    | { avatarKind?: string; avatarName?: string }
+    | { avatarKind?: string; avatarId?: string | null; avatarName?: string }
     | undefined;
-  const avatarId = process.env.HEYGEN_AVATAR_ID || null;
+  // The tour's own host wins: a mapped preset host uses its HeyGen
+  // avatar + matched voice. Custom hosts (the agent's own photo) and
+  // unmapped presets fall back to the env-configured pair.
+  const mapped =
+    host?.avatarKind === "preset"
+      ? (HOST_HEYGEN[host.avatarId ?? ""] ??
+        HOST_HEYGEN[(host.avatarName ?? "").toLowerCase().replace(/\s+/g, "-")] ??
+        null)
+      : null;
+  const avatarId = mapped?.avatarId ?? process.env.HEYGEN_AVATAR_ID ?? null;
   if (!avatarId) {
     return {
       error:
@@ -359,34 +402,31 @@ async function heygenStart(
           : `Preset host ${host?.avatarName ?? ""} has no HeyGen avatar mapping configured — set HEYGEN_AVATAR_ID to generate.`,
     };
   }
-  const voiceId = process.env.HEYGEN_VOICE_ID || null;
+  const voiceId = mapped?.voiceId ?? process.env.HEYGEN_VOICE_ID ?? null;
   if (!voiceId) {
     return { error: "No HeyGen voice is configured — set HEYGEN_VOICE_ID to generate." };
   }
-  const media = submission.packet.media as { welcomePhotoUrl?: string } | undefined;
+  const listing = submission.packet.listing as ListingInput | undefined;
+  const address = listing ? listingAddressLine(listing) : "";
   try {
-    const res = await fetch("https://api.heygen.com/v2/video/generate", {
+    const res = await fetch("https://api.heygen.com/v3/videos", {
       method: "POST",
       headers: { "X-Api-Key": key, "Content-Type": "application/json" },
       body: JSON.stringify({
-        video_inputs: [
-          {
-            character: { type: "avatar", avatar_id: avatarId, scale: 1.0 },
-            voice: { type: "text", input_text: job.script, voice_id: voiceId },
-            ...(media?.welcomePhotoUrl
-              ? { background: { type: "image", url: media.welcomePhotoUrl } }
-              : {}),
-          },
-        ],
-        dimension: { width: 720, height: 1280 },
-        caption: true,
+        type: "avatar",
+        avatar_id: avatarId,
+        script: job.script,
+        voice_id: voiceId,
+        aspect_ratio: "9:16",
+        resolution: "720p",
+        title: `PropertyPilot follow-up — ${address || `job ${job.id}`}`,
       }),
     });
     const json = (await res.json()) as {
-      data?: { video_id?: string };
+      data?: { id?: string };
       error?: { message?: string } | string;
     };
-    const videoId = json.data?.video_id;
+    const videoId = json.data?.id;
     if (!res.ok || !videoId) {
       const message =
         typeof json.error === "string" ? json.error : (json.error?.message ?? `HTTP ${res.status}`);
@@ -409,11 +449,16 @@ async function heygenPoll(
   if (!key) return { state: "failed", error: "HEYGEN_API_KEY is not configured." };
   try {
     const res = await fetch(
-      `https://api.heygen.com/v1/video_status.get?video_id=${encodeURIComponent(videoId)}`,
+      `https://api.heygen.com/v3/videos/${encodeURIComponent(videoId)}`,
       { headers: { "X-Api-Key": key } },
     );
     const json = (await res.json()) as {
-      data?: { status?: string; video_url?: string; duration?: number; error?: string };
+      data?: {
+        status?: string;
+        video_url?: string;
+        duration?: number;
+        error?: { message?: string } | string;
+      };
     };
     const status = json.data?.status ?? "";
     if (status === "completed") {
@@ -424,8 +469,13 @@ async function heygenPoll(
       };
     }
     if (status === "failed") {
-      return { state: "failed", error: json.data?.error ?? "HeyGen reported the generation failed." };
+      const message =
+        typeof json.data?.error === "string"
+          ? json.data.error
+          : (json.data?.error?.message ?? "HeyGen reported the generation failed.");
+      return { state: "failed", error: message };
     }
+    // pending / queued / processing (or anything not yet terminal)
     return { state: "pending" };
   } catch (err) {
     return {
@@ -436,12 +486,63 @@ async function heygenPoll(
 }
 
 /* ------------------------------------------------------------------ */
-/* Email (Resend — the site's existing mail path)                      */
+/* Delivery — GoHighLevel webhook when GHL_FOLLOWUP_WEBHOOK_URL is     */
+/* set (leads already flow there; a GHL workflow sends the guest the   */
+/* watch link), otherwise Resend — the site's existing mail path.      */
 /* ------------------------------------------------------------------ */
+
+async function sendFollowupViaGhl(
+  job: BuilderFollowupJob,
+  webhookUrl: string,
+): Promise<{ status: string; detail: string }> {
+  if (!job.guest_email) return { status: "failed", detail: "The guest left no email address." };
+  try {
+    const submission = await getSubmission(job.submission_id);
+    if (!submission) return { status: "failed", detail: "The tour no longer exists." };
+    const { data: accountRow } = await builderDb()
+      .from("builder_accounts")
+      .select("*")
+      .eq("id", submission.account_id)
+      .maybeSingle();
+    const account = accountRow as BuilderAccount | null;
+    if (!account) return { status: "failed", detail: "The listing account no longer exists." };
+    const listing = submission.packet.listing as ListingInput;
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event: "followup_ready",
+        guest: {
+          firstName: job.guest_first_name,
+          lastName: job.guest_last_name,
+          email: job.guest_email,
+          phone: job.guest_phone,
+        },
+        leadId: job.lead_id,
+        submissionId: job.submission_id,
+        listingAddress: listingAddressLine(listing),
+        watchUrl: followupWatchUrl(account.personal_subdomain, job.watch_token),
+        videoUrl: job.video_url,
+        realtorName: account.name,
+        realtorEmail: account.email,
+      }),
+    });
+    return res.ok
+      ? { status: "sent", detail: "Follow-up handed to GoHighLevel (webhook accepted)." }
+      : { status: "failed", detail: `GoHighLevel webhook answered HTTP ${res.status}.` };
+  } catch (err) {
+    return {
+      status: "failed",
+      detail: `GoHighLevel hand-off failed: ${err instanceof Error ? err.message : "network error"}`,
+    };
+  }
+}
 
 async function sendFollowupEmail(
   job: BuilderFollowupJob,
 ): Promise<{ status: string; detail: string }> {
+  const ghlWebhookUrl = process.env.GHL_FOLLOWUP_WEBHOOK_URL;
+  if (ghlWebhookUrl) return sendFollowupViaGhl(job, ghlWebhookUrl);
   const key = env.resend.apiKey;
   const from = env.resend.fromEmail;
   if (!key || !from) return { status: "not_configured", detail: "Resend is not configured." };
