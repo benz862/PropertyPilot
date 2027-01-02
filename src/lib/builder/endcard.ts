@@ -263,6 +263,10 @@ export async function appendEndCardToFile(
   pngBuffer: Buffer,
   outPath: string,
 ): Promise<void> {
+  // TEMPORARY MARKER (Jan 2 2027): prove which endcard build is live
+  // in production and record the exact runtime filter string. Remove
+  // once the card step is verified working in production.
+  throw new Error(`ENDCARD MARKER v7 || V=${NORMALISE_V} || A=${NORMALISE_A}`);
   const dir = await mkdtemp(path.join(tmpdir(), "pp-endcard-"));
   try {
     const sourcePath = path.join(dir, "source.mp4");
