@@ -127,6 +127,73 @@ export async function loginAccount(
   return row;
 }
 
+/**
+ * Profile self-service (Settings): name, company, phone and the
+ * member's tour address. Email is the sign-in identity and is not
+ * changeable here. The tour address follows the same rules as
+ * registration and must stay unique across top-level accounts.
+ */
+export async function updateProfile(
+  account: BuilderAccount,
+  input: { name: string; brokerage: string; phone: string; personalSubdomain: string },
+): Promise<BuilderAccount> {
+  const name = input.name.trim();
+  if (!name) throw new Error("Your name can't be empty.");
+  const subdomain = input.personalSubdomain.trim().toLowerCase();
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain)) {
+    throw new Error("Your tour address can only use lowercase letters, numbers and hyphens.");
+  }
+  if (subdomain !== account.personal_subdomain) {
+    const taken = await findAccountBySubdomain(subdomain);
+    if (taken && taken.id !== account.id) {
+      throw new Error("That tour address is taken — try another.");
+    }
+  }
+  const { data, error } = await builderDb()
+    .from("builder_accounts")
+    .update({
+      name,
+      brokerage: input.brokerage.trim(),
+      phone: input.phone.trim(),
+      personal_subdomain: subdomain,
+    })
+    .eq("id", account.id)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  await logActivity(account.id, "profile_updated", "Profile updated in Settings");
+  return data as BuilderAccount;
+}
+
+/**
+ * Password change (Settings): the current password must check out,
+ * the new one follows the registration rule (8+ characters). The
+ * current session stays signed in — the change is confirmed in the
+ * UI rather than by bouncing the member to the sign-in page.
+ */
+export async function changePassword(
+  account: BuilderAccount,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  if (newPassword.length < 8) throw new Error("New password must be at least 8 characters.");
+  const { data } = await builderDb()
+    .from("builder_accounts")
+    .select("password_hash")
+    .eq("id", account.id)
+    .maybeSingle();
+  const stored = (data as { password_hash: string } | null)?.password_hash ?? "";
+  if (!verifyPassword(currentPassword, stored)) {
+    throw new Error("Your current password doesn't match — check it and try again.");
+  }
+  const { error } = await builderDb()
+    .from("builder_accounts")
+    .update({ password_hash: hashPassword(newPassword) })
+    .eq("id", account.id);
+  if (error) throw new Error(error.message);
+  await logActivity(account.id, "password_changed", "Password changed in Settings");
+}
+
 /** The account whose pack funds this account (a seat uses its brokerage's pack). */
 export async function packOwner(account: BuilderAccount): Promise<BuilderAccount> {
   if (account.parent_id) {

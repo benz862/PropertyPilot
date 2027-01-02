@@ -5,11 +5,13 @@ import { guestbookUrl, tourPageUrl } from "@/lib/builder/config";
 import type { BuilderSubmission } from "@/lib/builder/db";
 import {
   type ListingInput,
+  changePassword,
   listLeadsForAccount,
   listMyOrders,
   listMySubmissions,
   packOwner,
   slotUsage,
+  updateProfile,
 } from "@/lib/builder/service";
 
 function tourCard(submission: BuilderSubmission, subdomain: string) {
@@ -113,6 +115,51 @@ export async function GET() {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Could not load your dashboard." },
       { status: 500 },
+    );
+  }
+}
+
+/**
+ * Account self-service from Settings: action "profile" updates name,
+ * company, phone and tour address; action "password" changes the
+ * password (current password required). Both need a live session.
+ */
+export async function POST(request: Request) {
+  const account = await getCurrentAccount();
+  if (!account) {
+    return NextResponse.json({ ok: false, error: "Sign in first." }, { status: 401 });
+  }
+  try {
+    const body = (await request.json()) as Record<string, string>;
+    if (body.action === "profile") {
+      const updated = await updateProfile(account, {
+        name: body.name ?? "",
+        brokerage: body.brokerage ?? "",
+        phone: body.phone ?? "",
+        personalSubdomain: body.personalSubdomain ?? "",
+      });
+      return NextResponse.json({
+        ok: true,
+        account: {
+          name: updated.name,
+          brokerage: updated.brokerage,
+          phone: updated.phone,
+          subdomain: updated.personal_subdomain,
+        },
+      });
+    }
+    if (body.action === "password") {
+      if ((body.newPassword ?? "") !== (body.confirmPassword ?? "")) {
+        throw new Error("The new password and its confirmation don't match.");
+      }
+      await changePassword(account, body.currentPassword ?? "", body.newPassword ?? "");
+      return NextResponse.json({ ok: true });
+    }
+    return NextResponse.json({ ok: false, error: "Unknown action." }, { status: 400 });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Something went wrong." },
+      { status: 400 },
     );
   }
 }
