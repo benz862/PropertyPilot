@@ -36,7 +36,7 @@ export const CAROL_PHONE_DISPLAY = "(239) 372-5111";
 
 interface StoredPacket {
   listing?: ListingInput;
-  rooms?: string[];
+  rooms?: { name?: string }[];
   media?: { welcomePhotoUrl?: string; roomPhotoUrls?: string[] };
   voiceAi?: { included?: boolean };
 }
@@ -84,8 +84,8 @@ function tourFromSubmission(submission: BuilderSubmission): MemberTour | null {
     features,
     welcomeVideoSrc: "",
     heroPhotoSrc: packet.media?.welcomePhotoUrl ?? "",
-    rooms: (packet.rooms ?? []).map((name, index) => ({
-      name,
+    rooms: (packet.rooms ?? []).map((room, index) => ({
+      name: room.name ?? "",
       videoSrc: "",
       posterSrc: packet.media?.roomPhotoUrls?.[index] ?? "",
     })),
