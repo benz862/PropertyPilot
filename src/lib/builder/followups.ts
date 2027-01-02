@@ -11,6 +11,7 @@ import {
   type BuilderSubmission,
   type FollowupTiming,
 } from "./db";
+import { applyEndCard } from "./endcard";
 import { getSubmission, type ListingInput } from "./service";
 import { nextZonedTime } from "./time";
 
@@ -652,7 +653,9 @@ async function updateJob(
  * Cron every 15 minutes; CRON_SECRET guards it):
  *   not_configured -> queued   (once HeyGen is configured)
  *   queued         -> generating / failed   (HeyGen start)
- *   generating     -> ready / failed        (HeyGen poll; cost estimate recorded)
+ *   generating     -> ready / failed        (HeyGen poll; cost estimate recorded;
+ *                                            on completion the end card is appended
+ *                                            best-effort before the job goes ready)
  *   ready + send time reached -> sent       (email via Resend; outcome recorded)
  */
 export async function runFollowupJobs(): Promise<{
@@ -709,13 +712,32 @@ export async function runFollowupJobs(): Promise<{
     if (!job.heygen_video_id) continue;
     const polled = await heygenPoll(job.heygen_video_id);
     if (polled.state === "completed") {
+      // End card (Glenn, Jan 2 2027): every follow-up video ends with
+      // the agent's 5-second contact card baked into the MP4. Best
+      // effort — any failure keeps the raw video URL, records why on
+      // the job, and never blocks the follow-up email.
+      let videoUrl = polled.videoUrl;
+      let cardNote: string | null = null;
+      const submission = await getSubmission(job.submission_id);
+      if (submission) {
+        try {
+          videoUrl = await applyEndCard({
+            jobId: job.id,
+            videoUrl: polled.videoUrl,
+            submission,
+          });
+        } catch (err) {
+          cardNote = `End card skipped: ${err instanceof Error ? err.message : "unknown error"}`;
+        }
+      }
       await updateJob(job.id, {
         status: "ready",
-        video_url: polled.videoUrl,
+        video_url: videoUrl,
         cost_cents:
           polled.durationSeconds != null
             ? Math.round(polled.durationSeconds * HEYGEN_EST_USD_PER_SECOND * 100)
             : null,
+        ...(cardNote ? { email_detail: cardNote } : {}),
       });
       counts.readied += 1;
     } else if (polled.state === "failed") {
