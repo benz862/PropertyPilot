@@ -39,6 +39,20 @@ const STEPS = [
   "Review & submit",
 ];
 
+/** One plain line per step: what this screen decides. Shown in the
+    sticky step header so the agent always knows what they're doing. */
+const STEP_INTROS = [
+  "The home itself — address, price and the facts buyers ask about.",
+  "Optional: paste or upload the MLS sheet and its facts are pulled out for you.",
+  "The welcome video and up to four room videos — photos and scripts.",
+  "Who presents the tour, what they sound like, and the name they use.",
+  "The outfit, and the logo that appears on the host and the cards.",
+  "How the host comes across — mood, gestures and realism.",
+  "Whether Carol answers buyer questions about this home, and the video format.",
+  "The opening and closing cards, and what viewers are asked to do next.",
+  "Check everything over — then send the tour to production.",
+];
+
 interface RoomState {
   name: string;
   facts: string;
@@ -64,6 +78,9 @@ export function TourForm(props: {
   subdomain: string;
 }) {
   const [step, setStep] = useState(0);
+  /** The furthest step reached — step pills can revisit anything up
+      to here; Continue is how you earn the next one. */
+  const [furthest, setFurthest] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ id: number; ghlStatus: string; ghlDetail: string } | null>(null);
@@ -82,6 +99,22 @@ export function TourForm(props: {
   const [mlsApplied, setMlsApplied] = useState(false);
   const [welcomeScript, setWelcomeScript] = useState("");
   const [welcomePhoto, setWelcomePhoto] = useState<File | null>(null);
+  /** Thumbnail of the welcome photo for the sticky listing summary. */
+  const [welcomePreview, setWelcomePreview] = useState("");
+  useEffect(() => {
+    if (!welcomePhoto) {
+      setWelcomePreview("");
+      return;
+    }
+    const url = URL.createObjectURL(welcomePhoto);
+    setWelcomePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [welcomePhoto]);
+
+  function goToStep(next: number) {
+    setStep(next);
+    setFurthest((f) => Math.max(f, next));
+  }
   const [rooms, setRooms] = useState<RoomState[]>([]);
   const [host, setHost] = useState({
     avatarKind: "preset", avatarId: "maya", voiceKind: "preset", voiceId: "warm-female",
@@ -369,15 +402,57 @@ export function TourForm(props: {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium">
-          Step {step + 1} of {STEPS.length}: {STEPS[step]}
-        </p>
-        <p className="text-sm text-muted-foreground">{props.packLabel}</p>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-muted">
-        <div className="h-full bg-primary transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+    <div className="space-y-6">
+      {/* Sticky step header — where you are, what's left, and the
+          listing you're building, always on screen (phone-first). */}
+      <div className="sticky top-0 z-30 -mx-4 space-y-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold">
+            Step {step + 1} of {STEPS.length}: {STEPS[step]}
+          </p>
+          <p className="shrink-0 text-xs text-muted-foreground">{props.packLabel}</p>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div className="h-full bg-primary transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+        </div>
+        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+          {STEPS.map((name, i) => {
+            const state = i === step ? "current" : i <= furthest ? "done" : "todo";
+            return (
+              <button
+                key={name}
+                type="button"
+                disabled={i > furthest}
+                onClick={() => goToStep(i)}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                  state === "current"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : state === "done"
+                      ? "border-primary/50 text-primary"
+                      : "border-border text-muted-foreground opacity-60"
+                }`}
+              >
+                {i + 1}. {name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-sm text-muted-foreground">{STEP_INTROS[step]}</p>
+        {(listing.address || welcomePreview) && step > 0 ? (
+          <div className="flex items-center gap-3 rounded-lg bg-muted px-3 py-2">
+            {welcomePreview ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={welcomePreview} alt="" className="h-9 w-14 shrink-0 rounded object-cover" />
+            ) : null}
+            <p className="min-w-0 truncate text-sm">
+              <span className="font-medium">{listing.address || "New listing"}</span>
+              <span className="text-muted-foreground">
+                {listing.city ? ` · ${listing.city}` : ""}
+                {listing.price ? ` · $${Number(listing.price).toLocaleString()}` : ""}
+              </span>
+            </p>
+          </div>
+        ) : null}
       </div>
 
       {step === 0 ? (
@@ -862,14 +937,20 @@ export function TourForm(props: {
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="flex gap-2 pb-8">
+      {/* Sticky action bar — the one primary action for this step is
+          always under the thumb, and it names what comes next. */}
+      <div className="sticky bottom-0 z-30 -mx-4 flex gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
         {step > 0 ? (
-          <Button variant="outline" className="h-12 flex-1" onClick={() => setStep((s) => s - 1)}>Back</Button>
+          <Button variant="outline" className="h-12 flex-1" onClick={() => setStep((s) => s - 1)}>
+            ← Back
+          </Button>
         ) : null}
         {step < STEPS.length - 1 ? (
-          <Button className="h-12 flex-1" onClick={() => setStep((s) => s + 1)}>Continue</Button>
+          <Button className="h-12 flex-[2]" onClick={() => goToStep(step + 1)}>
+            Continue — {STEPS[step + 1]} →
+          </Button>
         ) : (
-          <Button className="h-12 flex-1" disabled={busy} onClick={submit}>
+          <Button className="h-12 flex-[2]" disabled={busy} onClick={submit}>
             {busy ? "Submitting…" : "Submit this tour"}
           </Button>
         )}

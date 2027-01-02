@@ -77,7 +77,7 @@ export default async function NewTourPage() {
   }
 
   return (
-    <div>
+    <div className="mx-auto max-w-3xl">
       <h1 className="mb-4 text-2xl font-bold">New tour</h1>
       <TourForm
         agentName={account.name}

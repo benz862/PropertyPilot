@@ -76,7 +76,7 @@ export default async function BuilderDashboardPage() {
     const slotsExhausted = !owner.pack_active || reading.total - reading.used <= 0;
 
     body = (
-      <div className="space-y-4 pb-10">
+      <div className="space-y-6 pb-10">
         {/* Greeting and the slot reading, together at the very top. */}
         <div className="flex flex-wrap items-end justify-between gap-2 pt-2">
           <div>
@@ -191,7 +191,14 @@ export default async function BuilderDashboardPage() {
           </div>
         ) : null}
 
-        <h2 className="pt-2 text-xl font-bold">My Tours</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <h2 className="text-xl font-bold">My Tours</h2>
+          <Button asChild className="h-11">
+            <Link href={slotsExhausted ? "/builder/orders" : "/builder/new"}>
+              {slotsExhausted ? "Buy another pack" : "+ New tour"}
+            </Link>
+          </Button>
+        </div>
         {submissions.length === 0 ? (
           <Card>
             <CardContent className="space-y-3 pt-6 text-center">
