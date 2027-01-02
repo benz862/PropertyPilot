@@ -133,14 +133,14 @@ const TENS_WORDS = [
 ];
 
 function intWords(n: number): string {
-  if (n < 20) return SMALL_WORDS[n];
+  if (n < 20) return SMALL_WORDS[n] ?? String(n);
   if (n < 100) {
     const rest = n % 10;
-    return TENS_WORDS[Math.floor(n / 10)] + (rest ? `-${SMALL_WORDS[rest]}` : "");
+    return (TENS_WORDS[Math.floor(n / 10)] ?? "") + (rest ? `-${SMALL_WORDS[rest] ?? rest}` : "");
   }
   if (n < 1000) {
     const rest = n % 100;
-    return `${SMALL_WORDS[Math.floor(n / 100)]} hundred` + (rest ? ` ${intWords(rest)}` : "");
+    return `${SMALL_WORDS[Math.floor(n / 100)] ?? ""} hundred` + (rest ? ` ${intWords(rest)}` : "");
   }
   const rest = n % 1000;
   return `${intWords(Math.floor(n / 1000))} thousand` + (rest ? ` ${intWords(rest)}` : "");
