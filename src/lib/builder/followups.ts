@@ -116,7 +116,12 @@ interface PacketAgent {
 }
 
 export function followupWatchUrl(subdomain: string, watchToken: string): string {
-  return `https://${subdomain}.propertypilot.app/follow-up/${watchToken}`;
+  // The watch page's real route is /members/<subdomain>/follow-up/<token>
+  // on the main domain. The subdomain form (demo.propertypilot.app/
+  // follow-up/<token>) 404s — it was the link in every follow-up email
+  // until Jan 2 2027, when a live proof caught it. Use the route that
+  // resolves.
+  return `https://propertypilot.app/members/${subdomain}/follow-up/${watchToken}`;
 }
 
 /* Narration is always spelled out phonetically (Glenn's rule, Jan 2,
@@ -773,17 +778,23 @@ export async function runFollowupJobs(): Promise<{
     if (job.send_after && new Date(job.send_after).getTime() > now.getTime()) continue;
     if (!job.video_url) continue;
     const result = await sendFollowupEmail(job);
+    // Preserve anything already recorded on the job (e.g. an end-card
+    // note from the ready transition) — append the delivery outcome
+    // instead of erasing it.
+    const detail = job.email_detail
+      ? `${job.email_detail} | ${result.detail}`
+      : result.detail;
     if (result.status === "sent") {
       await updateJob(job.id, {
         status: "sent",
         email_status: "sent",
-        email_detail: result.detail,
+        email_detail: detail,
         sent_at: now.toISOString(),
       });
       counts.sent += 1;
     } else {
       // Stays "ready" so the next pass retries; the outcome is recorded.
-      await updateJob(job.id, { email_status: result.status, email_detail: result.detail });
+      await updateJob(job.id, { email_status: result.status, email_detail: detail });
     }
   }
 
