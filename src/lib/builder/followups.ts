@@ -158,10 +158,15 @@ function spokenNumber(value: string | number): string {
   return `${intWords(whole)} point ${intWords(frac)}`;
 }
 
-/** House number becomes words; the ZIP is dropped (nobody narrates it). */
+/** House number is spoken DIGIT BY DIGIT (Glenn, Jan 2, 2027: nobody
+ * says "fourteen thousand one hundred eight" for 14108 — it's "one
+ * four one zero eight"); the ZIP is dropped (nobody narrates it). */
 function spokenAddress(address: string): string {
   const noZip = address.replace(/,?\s*\d{5}(-\d{4})?\s*$/, "");
-  return noZip.replace(/^\s*(\d[\d,]*)\s+/, (_m, num: string) => `${spokenNumber(num)} `);
+  return noZip.replace(/^\s*(\d[\d,]*)\s+/, (_m, num: string) => {
+    const digits = num.replace(/\D/g, "").split("").map((d) => SMALL_WORDS[Number(d)] ?? d);
+    return `${digits.join(" ")} `;
+  });
 }
 
 /** "(239) 372-5111" -> "two three nine, three seven two, five one one one" */
