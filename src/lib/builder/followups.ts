@@ -354,25 +354,25 @@ export async function getFollowupWatchData(
  */
 const HOST_HEYGEN: Record<string, { avatarId: string; voiceId: string; avatarName: string }> = {
   // Maya — "Warm, polished, confident" -> HeyGen "Maya"
-  maya: { avatarId: "e5c37e51a2c848989158b30cdaa55784", voiceId: "PRIrTq8BsZXJnFV4mUD2", avatarName: "Maya" },
+  maya: { avatarId: "74dd6e182f0d415ab740c1097d49304b", voiceId: "PRIrTq8BsZXJnFV4mUD2", avatarName: "Maya" },
   // Daniel — "Steady, friendly, assured" -> HeyGen "Daniel"
-  daniel: { avatarId: "73ee1908647a47a0a405da0228f9d1d6", voiceId: "0c23804af39a4946ac6fda42bfff2738", avatarName: "Daniel" },
+  daniel: { avatarId: "d28c74da0f674f309ecce684f42d4387", voiceId: "0c23804af39a4946ac6fda42bfff2738", avatarName: "Daniel" },
   // Sofia — "Bright, elegant, welcoming" -> HeyGen "Sofia"
-  sofia: { avatarId: "96b78b4296a049a495ca1b7f622c0451", voiceId: "5d31a5baae384ddf8b1aee12006a34ca", avatarName: "Sofia" },
+  sofia: { avatarId: "fe563971fd2d438e957372dac9e2be8c", voiceId: "5d31a5baae384ddf8b1aee12006a34ca", avatarName: "Sofia" },
   // Robert — "Calm, seasoned, trustworthy" -> HeyGen "George" (no "Robert" avatar in the account)
-  robert: { avatarId: "c01174e3036b4f7387a85876b30a39d7", voiceId: "c69301f2e6b340449ba89a667fd90684", avatarName: "George" },
+  robert: { avatarId: "24442275d0014be2827c16af9a1ab89c", voiceId: "c69301f2e6b340449ba89a667fd90684", avatarName: "George" },
   // Priya — "Crisp, warm, professional" -> HeyGen "Priya"
-  priya: { avatarId: "c77a366eaa9d4491b1e53bb33eb78b5a", voiceId: "86cdb724e17541f6bc77155beaca681e", avatarName: "Priya" },
+  priya: { avatarId: "b708f113a2a141b78289cc4a01e30ff9", voiceId: "86cdb724e17541f6bc77155beaca681e", avatarName: "Priya" },
   // Arjun — "Energetic, clear, upbeat" -> HeyGen "Aditya" (no "Arjun" avatar in the account)
-  arjun: { avatarId: "466e16b3ff07435a8317e2758bc7f902", voiceId: "09c3d65e44e247dd8b78a97a903feb58", avatarName: "Aditya" },
+  arjun: { avatarId: "Aditya_public_4", voiceId: "09c3d65e44e247dd8b78a97a903feb58", avatarName: "Aditya" },
   // Jasmine — "Relaxed, personable, natural" -> HeyGen "Annie" (no "Jasmine" avatar in the account)
-  jasmine: { avatarId: "e0e84faea390465896db75a83be45085", voiceId: "330290724a1b470fb63153f34d4c0183", avatarName: "Annie" },
+  jasmine: { avatarId: "eec86a3c76be47dc840efcbd3b5ce7ca", voiceId: "330290724a1b470fb63153f34d4c0183", avatarName: "Annie" },
   // Marcus — "Confident, smooth, engaging" -> HeyGen "Marcus"
-  marcus: { avatarId: "1732928358", voiceId: "9ddfd7bdaab34e22b59e947c9f34015f", avatarName: "Marcus" },
+  marcus: { avatarId: "b45f91a7e4264416b4f4ec9b48f2a16e", voiceId: "50d98873b52e4464ac35987d9b4774da", avatarName: "Marcus" },
   // Mei-Lin — "Gentle, precise, gracious" -> HeyGen "Meilin"
-  "mei-lin": { avatarId: "958a42efa3fa4248baac91baa5bf14cf", voiceId: "1ec2a85e206d4748a3b795696f664ee9", avatarName: "Meilin" },
+  "mei-lin": { avatarId: "f7af57d29abd4254a1e43441ec16ce40", voiceId: "1ec2a85e206d4748a3b795696f664ee9", avatarName: "Meilin" },
   // Kenji — "Composed, clear, courteous" -> HeyGen "Kenji"
-  kenji: { avatarId: "74b11a3a81394afa81cd96ed1580d031", voiceId: "76d38d2180e74bf29baf916be2578bac", avatarName: "Kenji" },
+  kenji: { avatarId: "eda08029feeb49e6838630256823a23a", voiceId: "76d38d2180e74bf29baf916be2578bac", avatarName: "Kenji" },
 };
 
 async function heygenStart(
