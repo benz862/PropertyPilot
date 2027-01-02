@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { Bath, BedDouble, Mail, Phone, Play, Ruler } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { getMember, members } from "@/data/members";
+import { members } from "@/data/members";
+import { resolveMember } from "@/lib/builder/member-pages";
 
-export const dynamicParams = false;
 
 export function generateStaticParams() {
   return members.map((m) => ({ member: m.subdomain }));
@@ -20,7 +20,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { member } = await params;
-  const found = getMember(member);
+  const found = await resolveMember(member);
   if (!found) {
     return { title: "Member tours · PropertyPilot" };
   }
@@ -32,7 +32,7 @@ export async function generateMetadata({
 
 export default async function MemberHomePage({ params }: PageProps) {
   const { member } = await params;
-  const found = getMember(member);
+  const found = await resolveMember(member);
   if (!found) {
     notFound();
   }

@@ -23,6 +23,9 @@ export interface MemberTour {
   rooms: RoomVideo[];
   guestbookUrl: string;
   isDemo: boolean;
+  /** The tour's voice-agent (Carol) phone line, when the tour carries the
+      Voice AI add-on. Absent = no voice agent on this listing. */
+  carolPhone?: string;
 }
 
 export interface Member {
