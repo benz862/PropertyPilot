@@ -30,7 +30,7 @@ const SITE = "https://propertypilot.app";
 /**
  * The printable signage pack for a tour — styled brand QR codes
  * throughout (blue rounded modules, orange-gold corners, logo centre at
- * the decode-tested 22%): front-door sign, one full-page sign per room
+ * the decode-tested 26%): front-door sign, one full-page sign per room
  * with its photo, the guestbook sign, and tent-card sheets (two tents
  * per letter sheet, one per room). QRs encode the short links
  * (/t/<code>, /t/<code>/<room>, /g/<code>) whenever the registry knows

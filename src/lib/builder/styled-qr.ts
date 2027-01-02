@@ -3,8 +3,10 @@ import QRCode from "qrcode";
 /**
  * PropertyPilot styled QR codes (Glenn's QR standard): PropertyPilot-blue
  * rounded data modules, orange-gold finder-pattern corners, and the brand
- * logo centred at 22% of the code's width on a white backing — 22% is the
- * proven decode ceiling (26% failed on the denser guestbook code).
+ * logo centred at 26% of the code's width on a white backing — Glenn's
+ * approved size. (An earlier 22% note dated from the long-URL era;
+ * decode tests on Jan 2, 2027 with the short links — and the long
+ * guestbook URL — pass at 26% at full, half and quarter scale.)
  * Error correction level H throughout.
  *
  * Mirrors the decode-tested Python generator used for the demo signage
@@ -18,7 +20,7 @@ const GOLD = "#E89400";
 const QUIET_ZONE = 2; // modules, same as the reference generator
 
 /** The logo patch width as a fraction of the total QR width. */
-export const QR_LOGO_FRACTION = 0.22;
+export const QR_LOGO_FRACTION = 0.26;
 
 /**
  * The PropertyPilot mark's crop box inside public/pp-logo.png
