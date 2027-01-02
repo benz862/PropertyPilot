@@ -279,18 +279,31 @@ export async function appendEndCardToFile(
       "-c:v", "libx264", "-c:a", "aac", "-shortest",
       cardPath,
     ]);
-    await runFfmpeg([
-      "-y",
-      "-i", sourcePath,
-      "-i", cardPath,
-      "-filter_complex",
+    const graph =
       `[0:v]${NORMALISE_V}[v0];[1:v]${NORMALISE_V}[v1];` +
-        `[0:a]${NORMALISE_A}[a0];[1:a]${NORMALISE_A}[a1];` +
-        `[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]`,
-      "-map", "[v]", "-map", "[a]",
-      "-c:v", "libx264", "-crf", "20", "-c:a", "aac",
-      outPath,
-    ]);
+      `[0:a]${NORMALISE_A}[a0];[1:a]${NORMALISE_A}[a1];` +
+      `[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]`;
+    try {
+      await runFfmpeg([
+        "-y",
+        "-i", sourcePath,
+        "-i", cardPath,
+        "-filter_complex",
+        graph,
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-crf", "20", "-c:a", "aac",
+        outPath,
+      ]);
+    } catch (err) {
+      // Diagnostic (Jan 2 2027): record the exact graph the deployed
+      // code built, JSON-escaped so invisible characters show. The
+      // deployed bundle kept losing the comma after "decrease" while
+      // the identical string worked locally — this settles whether
+      // the string itself differs in production.
+      throw new Error(
+        `${err instanceof Error ? err.message : "ffmpeg failed"} || GRAPH=${JSON.stringify(graph)}`,
+      );
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
