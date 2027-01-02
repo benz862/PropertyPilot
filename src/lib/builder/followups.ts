@@ -173,6 +173,19 @@ function spokenPhone(phone: string): string {
   return `${group(digits.slice(0, 3))}, ${group(digits.slice(3, 6))}, ${group(digits.slice(6))}`;
 }
 
+/** "bombdon@gmail.com" -> "bombdon at gmail dot com" */
+function spokenEmail(email: string): string {
+  return email.trim().replace(/\s*@\s*/, " at ").replace(/\./g, " dot ");
+}
+
+/**
+ * The follow-up is a THANK-YOU note, not a second sales pitch (Glenn,
+ * Jan 2, 2027): the guest has already been inside the home, so no
+ * specs, no feature list. The host introduces herself as speaking on
+ * behalf of the realtor, thanks the guest, and gives the phone number
+ * AND email — both also shown on the video's end card (the realtor's
+ * own logo when the tour is white-labelled, PropertyPilot's otherwise).
+ */
 export function composeFollowupScript(input: {
   guestFirstName: string;
   listing: ListingInput;
@@ -181,20 +194,11 @@ export function composeFollowupScript(input: {
 }): string {
   const { listing, agent } = input;
   const first = input.guestFirstName.trim() || "there";
-  const facts = [
-    listing.beds ? `${spokenNumber(listing.beds)} bedrooms` : "",
-    listing.baths ? `${spokenNumber(listing.baths)} baths` : "",
-    listing.sqft ? `${spokenNumber(listing.sqft)} square feet` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
   return (
-    `Hi ${first}, thanks for coming by ${spokenAddress(listing.address)} today. ` +
-    `This is ${input.hostName}, with a personal note from ${agent.name} at ${agent.brokerage}. ` +
-    `${listing.headline}. ${facts ? `This home offers ${facts}. ` : ""}` +
-    `${listing.keyFeatures ? `Highlights: ${listing.keyFeatures}. ` : ""}` +
-    `If you'd like a private look, ${agent.name} would love to show you around. ` +
-    `You'll see ${agent.name}'s card at the end of this video — call or text ${spokenPhone(agent.phone)} any time. ` +
+    `Hi ${first}, I'm ${input.hostName}, on behalf of ${agent.name}, the realtor for ${agent.brokerage}. ` +
+    `Thank you so much for coming by ${spokenAddress(listing.address)} today. ` +
+    `If there's anything we can do for you, please give us a call at ${spokenPhone(agent.phone)}, ` +
+    `or email us at ${spokenEmail(agent.email)}. ` +
     `Thanks again for stopping by, ${first}.`
   );
 }
